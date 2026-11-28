@@ -119,8 +119,8 @@ jobs:
       - name: Pack
         run: |
           cd assets
-          for f in *.wasm; do gzip -9 -k "$f"; done
-          sha256sum *.wasm *.wasm.gz > SHA256SUMS
+          for f in ./*.wasm; do gzip -9 -k "$f"; done
+          sha256sum ./*.wasm ./*.wasm.gz > SHA256SUMS
           ls -l
 
       - name: Create the release
@@ -132,9 +132,8 @@ jobs:
         run: |
           tag="v$VERSION"
           notes="Kernels built from https://github.com/$UNKERNEL_REPO/commit/$SHA"
-          [ "$HAS_XNU" = true ] || notes="$notes
-
-No xnu.wasm: this unkernel commit has no kernel/xnu.sh."
+          [ "$HAS_XNU" = true ] ||
+            notes="$(printf '%s\n\nNo xnu.wasm: this unkernel commit has no kernel/xnu.sh.' "$notes")"
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" assets/* -R "$GITHUB_REPOSITORY" --clobber
           else

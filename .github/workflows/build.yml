@@ -75,7 +75,7 @@ jobs:
 
       - name: Cache key
         id: key
-        run: echo "commit=$(sed -n "s/^$(echo ${{ matrix.os }} | tr a-z A-Z)_COMMIT=\${[A-Z_]*:-\([0-9a-f]*\)}.*/\1/p" kernel/${{ matrix.os }}.sh)" >> "$GITHUB_OUTPUT"
+        run: echo "commit=$(sed -n "s/^$(echo ${{ matrix.os }} | tr '[:lower:]' '[:upper:]')_COMMIT=\${[A-Z_]*:-\([0-9a-f]*\)}.*/\1/p" kernel/${{ matrix.os }}.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the source tree
         id: src
