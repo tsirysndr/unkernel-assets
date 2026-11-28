@@ -19,11 +19,8 @@
 # or by hand (Actions > Release > Run workflow: a ref of unkernel to build,
 # and whether to publish a release, tagged v<YYMMDD>-<unkernel commit>).
 #
-# Each kernel builds in a job of its own on ubuntu-24.04 with clang/lld 22
-# from apt.llvm.org, Zig 0.16 and Binaryen (the 32-bit lowering); the Linux
-# job also builds unkernel's patched wasm-ld (about an hour, cached by the
-# LLVM commit and the patches, as in unkernel's own release workflow). The
-# BSD and OpenZFS source trees are cached by their pinned commits and patches.
+# The kernels are built by build.yml (one job each, cached toolchains and
+# source trees); ci.yml builds the same and boots them on every push to main.
 
 name: Release
 
@@ -36,6 +33,75 @@ on:
         description: Ref of tsirysndr/unkernel to build (branch, tag or commit)
         default: main
       release:
+        description: Publish a release (tagged v<YYMMDD>-<unkernel commit>); unchecked builds the artifacts only
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UNKERNEL_REPO: tsirysndr/unkernel
+
+jobs:
+  source:
+    name: Resolve the unkernel commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      version: ${{ steps.resolve.outputs.version }}
+      release: ${{ steps.resolve.outputs.release }}
+      has_xnu: ${{ steps.resolve.outputs.has_xnu }}
+    steps:
+      - name: Resolve the ref, pick the version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_INPUT: ${{ inputs.unkernel_ref }}
+          RELEASE_INPUT: ${{ inputs.release }}
+        run: |
+          ref="${REF_INPUT:-main}"
+          sha="$(gh api "repos/$UNKERNEL_REPO/commits/$ref" --jq .sha)"
+          [ -n "$sha" ] || { echo "::error::cannot resolve $UNKERNEL_REPO@$ref"; exit 1; }
+          case "$GITHUB_REF" in
+          refs/tags/v*) version="${GITHUB_REF_NAME#v}"; release=true ;;
+          *)
+            date="$(date -u -d "$(gh api "repos/$UNKERNEL_REPO/commits/$sha" --jq .commit.committer.date)" +%y%m%d)"
+            version="$date-${sha::7}"
+            release="${RELEASE_INPUT:-false}"
+            ;;
+          esac
+          if gh api "repos/$UNKERNEL_REPO/contents/kernel/xnu.sh?ref=$sha" --silent 2>/dev/null; then
+            has_xnu=true
+          else
+            has_xnu=false
+          fi
+          {
+            echo "sha=$sha"
+            echo "version=$version"
+            echo "release=$release"
+            echo "has_xnu=$has_xnu"
+          } >> "$GITHUB_OUTPUT"
+          echo "building $UNKERNEL_REPO@$sha ($ref) as $version; release=$release; xnu=$has_xnu"
+
+  build:
+    name: Build
+    needs: source
+    uses: ./.github/workflows/build.yml
+    with:
+      sha: ${{ needs.source.outputs.sha }}
+      has_xnu: ${{ needs.source.outputs.has_xnu }}
+
+  release:
         description: Publish a release (tagged v<YYMMDD>-<unkernel commit>); unchecked builds the artifacts only
         type: boolean
         default: false
@@ -370,12 +436,8 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [source, bsd, linux, xnu]
-    # xnu may be skipped (no port yet): run when every other job succeeded.
-    if: >-
-      always() && needs.source.outputs.release == 'true' &&
-      needs.bsd.result == 'success' && needs.linux.result == 'success' &&
-      (needs.xnu.result == 'success' || needs.xnu.result == 'skipped')
+    needs: [source, build]
+    if: needs.source.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -384,6 +446,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: assets
+          pattern: kernel-*
           merge-multiple: true
 
       - name: Pack

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+#
+# Build the kernels of tsirysndr/unkernel at one commit (a reusable workflow:
+# release.yml and ci.yml call it): Linux with OpenZFS as the base bundle
+# unkernel.wasm, NetBSD, FreeBSD and OpenBSD with their SMP variants and the
+# single-user root images their `run` boots, and XNU when the commit has
+# kernel/xnu.sh. Artifacts: kernel-<os> (the .wasm files) and rootfs-<os>
+# (root.fs, the BSDs only).
+#
+# Each kernel builds in a job of its own on ubuntu-24.04 with clang/lld 22
+# from apt.llvm.org, Zig 0.16 and Binaryen (the 32-bit lowering); the Linux
+# job also builds unkernel's patched wasm-ld (about an hour, cached by the
+# LLVM commit and the patches, as in unkernel's own release workflow). The
+# BSD and OpenZFS source trees, the BSD base sets and NetBSD's host tools
+# are cached by their pinned commits, patches and scripts.
+
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: The tsirysndr/unkernel commit to build
+        required: true
+        type: string
+      has_xnu:
+        description: Whether that commit has kernel/xnu.sh ("true" or "false")
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UNKERNEL_REPO: tsirysndr/unkernel
+
+jobs:
