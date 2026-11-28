@@ -5,7 +5,9 @@
 # a GitHub release of this repository:
 #
 #   unkernel.wasm   Linux (the base bundle: kernel + initramfs), with OpenZFS
-#                   built in (KW_ZFS=1; a warning if the tree does not have it)
+#                   built in (KW_ZFS=1: OpenZFS at unkernel's pinned commit with
+#                   kernel/patches/zfs, configured against the kernel and copied
+#                   in as fs/zfs; the job fails if the kernel lacks CONFIG_ZFS)
 #   netbsd.wasm     NetBSD GENERIC (netbsd-mp.wasm: GENERIC_MP)
 #   freebsd.wasm    FreeBSD GENERIC (freebsd-mp.wasm: GENERIC_MP)
 #   openbsd.wasm    OpenBSD GENERIC (openbsd-mp.wasm: GENERIC.MP)
@@ -21,7 +23,7 @@
 # from apt.llvm.org, Zig 0.16 and Binaryen (the 32-bit lowering); the Linux
 # job also builds unkernel's patched wasm-ld (about an hour, cached by the
 # LLVM commit and the patches, as in unkernel's own release workflow). The
-# BSD source trees are cached by their pinned commits and patches.
+# BSD and OpenZFS source trees are cached by their pinned commits and patches.
 
 name: Release
 
@@ -215,6 +217,7 @@ jobs:
           {
             echo "linux=$(sed -n 's/^LINUX_BASE=//p' kernel/build.sh)"
             echo "llvm=$(sed -n 's/^LLVM_COMMIT=//p' kernel/build.sh)"
+            echo "zfs=$(sed -n 's/^ZFS_COMMIT=//p' kernel/build.sh)"
           } >> "$GITHUB_OUTPUT"
 
       # The patched wasm-ld: about an hour to build; unkernel's build.sh skips
@@ -253,6 +256,15 @@ jobs:
           path: vendor/src/linux-wasm-kernel
           key: linux-src-${{ steps.keys.outputs.linux }}-${{ hashFiles('kernel/patches/linux/**', 'kernel/patches/zfs/**') }}
 
+      # OpenZFS, fetched shallow at ZFS_COMMIT with kernel/patches/zfs applied
+      # (kernel/build.sh prepare_zfs_tree); its configure runs on every build.
+      - name: Restore the OpenZFS tree
+        id: zfs-src
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor/src/zfs
+          key: zfs-src-${{ steps.keys.outputs.zfs }}-${{ hashFiles('kernel/patches/zfs/**') }}
+
       - name: Build kwemu
         run: zig build -Dkwemu-jit=true
 
@@ -260,11 +272,11 @@ jobs:
         run: |
           kernel/build.sh kernel
           kernel/build.sh smp
-          if grep -q '^CONFIG_ZFS=y' vendor/build/kernel/.config; then
-            echo "CONFIG_ZFS=y"
-          else
-            echo "::warning::the kernel was built without ZFS: this unkernel tree does not support KW_ZFS=1 (vendor/build/kernel/.config has no CONFIG_ZFS=y)"
-          fi
+          for out in vendor/build/kernel vendor/build/kernel-smp; do
+            grep -q '^CONFIG_ZFS=y' "$out/.config" ||
+              { echo "::error::$out was built without ZFS (no CONFIG_ZFS=y in its .config)"; exit 1; }
+          done
+          echo "CONFIG_ZFS=y in both kernels"
 
       - name: Save the kernel tree
         if: steps.linux-src.outputs.cache-hit != 'true'
@@ -272,6 +284,12 @@ jobs:
         with:
           path: vendor/src/linux-wasm-kernel
           key: ${{ steps.linux-src.outputs.cache-primary-key }}
+      - name: Save the OpenZFS tree
+        if: steps.zfs-src.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor/src/zfs
+          key: ${{ steps.zfs-src.outputs.cache-primary-key }}
 
       - name: Install npm dependencies
         run: pnpm install --frozen-lockfile

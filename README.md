@@ -6,7 +6,7 @@ as wasm modules, attached to this repository's releases by
 
 | Asset | Kernel |
 | --- | --- |
-| `unkernel.wasm` | Linux with OpenZFS built in (`KW_ZFS=1`): the base bundle, kernel and initramfs |
+| `unkernel.wasm` | Linux with OpenZFS built in (`KW_ZFS=1`, unkernel's `.agents/kernel/zfs.md`): the base bundle, kernel and initramfs; the build fails if the kernel lacks `CONFIG_ZFS` |
 | `netbsd.wasm`, `netbsd-mp.wasm` | NetBSD GENERIC and GENERIC_MP |
 | `freebsd.wasm`, `freebsd-mp.wasm` | FreeBSD GENERIC and GENERIC_MP |
 | `openbsd.wasm`, `openbsd-mp.wasm` | OpenBSD GENERIC and GENERIC.MP |
