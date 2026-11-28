@@ -132,6 +132,8 @@ jobs:
           WASM_LD: /usr/lib/llvm-22/bin/wasm-ld
         run: |
           export WASM_OPT="$PWD/vendor/toolchain/binaryen/bin/wasm-opt"
+          # FreeBSD's share/mk wants a newer bmake than Ubuntu's (2020): NetBSD's.
+          [ "${{ matrix.os }}" != freebsd ] || export BMAKE="$PWD/vendor/build/netbsd-tools/bin/nbmake"
           kernel/${{ matrix.os }}.sh src
           kernel/${{ matrix.os }}.sh tools
           kernel/${{ matrix.os }}.sh kernel
