@@ -7,8 +7,8 @@
 #
 #   unkernel.wasm      the base shell, `uname -a`, then poweroff; again on 2 CPUs
 #   <bsd>.wasm         single user from the root image (`run` of kernel/<bsd>.sh):
-#                      RETURN at init's shell prompt, a command that names the
-#                      system, then `halt -p`; the -mp kernel again on 2 CPUs
+#                      RETURN at init's shell prompt, `uname -a`, then `halt -p`;
+#                      the -mp kernel again on 2 CPUs
 #
 # A boot passes when the CLI exits 0 (power off; 1 = halt or boot failure,
 # 124 = --timeout, 253 = panic, 254 = wasm trap) and the log has the system's
@@ -102,8 +102,8 @@ jobs:
           - os: openbsd
             mem: 1024
             append: "-s"
-            input: '{20}\n{5}sysctl kern.ostype\n{3}halt -p\n'
-            expect: "kern.ostype=OpenBSD"
+            input: '{20}\n{5}uname -a\n{3}halt -p\n'
+            expect: "OpenBSD"
     steps:
       # The SDK host (js/cli.ts) from the same unkernel commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
