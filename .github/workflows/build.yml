@@ -421,14 +421,17 @@ jobs:
           git config --global user.name "unkernel-assets CI"
           git config --global user.email "ci@unkernel-assets.invalid"
 
-      - name: Install clang and lld from Homebrew
+      # wabt for wasm-objdump, which kernel/tools/xnu-kpi-thunks.py reads the
+      # KPI object files with.
+      - name: Install clang, lld and wabt from Homebrew
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install llvm lld
+          brew install llvm lld wabt
           /opt/homebrew/opt/llvm/bin/clang --version | head -1
           /opt/homebrew/bin/wasm-ld --version
+          wasm-objdump --version
           xcrun -find clang
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
