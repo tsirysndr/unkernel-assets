@@ -95,6 +95,14 @@ jobs:
         with:
           version: 0.16.0
 
+      # kernel/<os>.sh image boots the fresh image once under node js/cli.ts
+      # to install its packages (pkg_add, pkgin, pkg over the CLI's network);
+      # the runner's own Node is too old to run a .ts file.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
       - name: Binaryen
         run: kernel/build.sh binaryen
 
@@ -165,7 +173,12 @@ jobs:
       # kernel/<os>.sh image), gzipped: mostly free space (0.5 to 2 GiB).
       - name: Build the disk image
         run: |
-          kernel/${{ matrix.os }}.sh image
+          node --version
+          kernel/${{ matrix.os }}.sh image || {
+            log=vendor/build/${{ matrix.os }}/pkgs.log
+            [ -f "$log" ] && { echo "::group::$log (last 120 lines)"; tail -120 "$log"; echo "::endgroup::"; }
+            exit 1
+          }
           mkdir -p image
           gzip -6 -c "vendor/build/${{ matrix.os }}/${{ matrix.os }}.img" > "image/${{ matrix.os }}.img.gz"
           ls -l image
