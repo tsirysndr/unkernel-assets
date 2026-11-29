@@ -165,7 +165,7 @@ jobs:
         run: |
           tag="v$VERSION"
           notes="$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s' \
-            "Built from https://github.com/$UNKERNEL_REPO/commit/$SHA." \
+            "Built from https://github.com/$UNKERNEL_REPO/commit/$SHA by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (this repository at $GITHUB_SHA)." \
             "Install the CLI: \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | UNKERNEL_VERSION=v$VERSION sh\` (without UNKERNEL_VERSION: the latest release)." \
             "The CLI as one executable: unkernel-<os>-<arch>.tar.gz (darwin and linux, x86_64 and aarch64), with the Linux kernel unkernel.wasm (OpenZFS built in) embedded. \`unkernel\` boots Alpine (\`--distro debian\` Debian) from this release's images, \`unkernel --distro none\` the base shell, \`unkernel --os netbsd|freebsd|openbsd\` that system multi-user to a login (root, no password) from its kernel and disk image here, downloaded once into ~/.cache/unkernel." \
             "The kernels (<os>.wasm, <os>-mp.wasm for several CPUs), the BSDs' disk images (<os>.img.gz) and the distro images (alpine.erofs, debian.erofs, distros.json) are also here for other hosts: \`unkernel --kernel URL --initrd none --disk IMAGE --append ...\` as kernel/<os>.sh boot does." \
@@ -175,9 +175,14 @@ jobs:
           elif [ ! -f assets/xnu.wasm ]; then
             notes="$(printf '%s\n\nNo xnu.wasm: it is built but not published (its licenses do not allow it yet); kernel/xnu.sh kernel builds it on a Mac.' "$notes")"
           fi
+          # A tag pushed by hand exists already; a dispatched run's tag is
+          # created by the release, at main's head. Not at this run's commit
+          # ($GITHUB_SHA): when main has moved on since, with a workflow file
+          # changed, GitHub refuses the token a tag whose workflows differ
+          # from the default branch's ("Resource not accessible by
+          # integration", HTTP 403 on POST /releases).
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" assets/* -R "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" assets/* -R "$GITHUB_REPOSITORY" --title "$tag" --notes "$notes" \
-              ${GITHUB_REF_NAME:+--target "$GITHUB_SHA"}
+            gh release create "$tag" assets/* -R "$GITHUB_REPOSITORY" --title "$tag" --notes "$notes"
           fi
