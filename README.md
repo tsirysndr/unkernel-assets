@@ -20,7 +20,13 @@ built from.
 
 ## The CLI
 
-Install the latest release's executable into `~/.local/bin`:
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew install tsirysndr/tap/unkernel
+```
+
+Or install the latest release's executable into `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tsirysndr/unkernel-assets/main/install.sh | sh
