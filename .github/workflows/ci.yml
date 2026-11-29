@@ -88,22 +88,22 @@ jobs:
             mem: 256
             append: ""
             input: '{20}uname -a\n{3}poweroff\n'
-            expect: "Linux"
+            expect: "^Linux .* aarch64"
           - os: netbsd
             mem: 128
             append: "-s"
             input: '{20}\n{5}uname -a\n{3}halt -p\n'
-            expect: "NetBSD"
+            expect: "^NetBSD .* NetBSD "
           - os: freebsd
             mem: 256
             append: "-s vfs.root.mountfrom=ufs:/dev/md0"
             input: '{20}\n{5}uname -a\n{3}/rescue/halt -p\n'
-            expect: "FreeBSD"
+            expect: "^FreeBSD .* arm64"
           - os: openbsd
             mem: 1024
             append: "-s"
             input: '{20}\n{5}uname -a\n{3}halt -p\n'
-            expect: "OpenBSD"
+            expect: "^OpenBSD .* arm64"
     steps:
       # The SDK host (js/cli.ts) from the same unkernel commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,6 +150,7 @@ jobs:
             echo "::endgroup::"
             [ "$status" = 0 ] || { echo "::error::$kernel: the CLI exited $status (0 = power off, 1 = halt or boot failure, 124 = timeout, 253 = panic, 254 = wasm trap)"; return 1; }
             grep -q -- "$EXPECT" boot.log || { echo "::error::$kernel: '$EXPECT' not in the log"; return 1; }
+            ! grep -q 'not found' boot.log || { echo "::error::$kernel: a command was not found"; return 1; }
             echo "$kernel: ok"
           }
           case "$OS" in
