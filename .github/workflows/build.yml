@@ -546,7 +546,8 @@ jobs:
             set -e
             echo "::endgroup::"
             [ "$status" = 0 ] || { echo "::error::the executable exited $status (0 = power off, 1 = halt or boot failure, 124 = timeout, 253 = panic, 254 = wasm trap)"; return 1; }
-            grep -q '^Linux .* aarch64' boot.log || { echo "::error::no 'Linux ... aarch64' line in the log"; return 1; }
+            perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g; s/\r//g' boot.log > boot.txt  # no escape sequences or CRs before a line's text
+            grep -q '^Linux .* aarch64' boot.txt || { echo "::error::no 'Linux ... aarch64' line in the log"; return 1; }
             echo "ok"
           }
           boot
@@ -578,8 +579,9 @@ jobs:
           echo "::endgroup::"
           kill $server
           [ "$status" = 0 ] || { echo "::error::--os netbsd: the executable exited $status"; exit 1; }
-          grep -q '^NetBSD .* NetBSD ' os.log || { echo "::error::--os netbsd: no uname line in the log"; exit 1; }
-          grep -q 'login:' os.log || { echo "::error::--os netbsd: no login prompt in the log"; exit 1; }
+          perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g; s/\r//g' os.log > os.txt
+          grep -q '^NetBSD .* NetBSD ' os.txt || { echo "::error::--os netbsd: no uname line in the log"; exit 1; }
+          grep -q 'login:' os.txt || { echo "::error::--os netbsd: no login prompt in the log"; exit 1; }
           ls -l "$UNKERNEL_CACHE_DIR/files"
           echo "ok"
 

@@ -168,8 +168,12 @@ jobs:
             set -e
             echo "::endgroup::"
             [ "$status" = 0 ] || { echo "::error::$kernel: the CLI exited $status (0 = power off, 1 = halt or boot failure, 124 = timeout, 253 = panic, 254 = wasm trap)"; return 1; }
-            grep -q -- "$EXPECT" boot.log || { echo "::error::$kernel: '$EXPECT' not in the log"; return 1; }
-            ! grep -q 'not found' boot.log || { echo "::error::$kernel: a command was not found"; return 1; }
+            # The console's escape sequences and carriage returns go: Debian's
+            # bash ends bracketed paste with "\e[?2004l\r" right before a
+            # command's output, so its uname line did not start the line.
+            perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g; s/\r//g' boot.log > boot.txt
+            grep -q -- "$EXPECT" boot.txt || { echo "::error::$kernel: '$EXPECT' not in the log"; return 1; }
+            ! grep -q 'not found' boot.txt || { echo "::error::$kernel: a command was not found"; return 1; }
             echo "$kernel: ok"
           }
           boot() { run "$1" "$MEM" "$INPUT" "$APPEND" --distro none --no-net "${@:2}"; }
