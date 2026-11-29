@@ -12,7 +12,7 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 | `netbsd.wasm`, `netbsd-mp.wasm`, `netbsd.img.gz` | NetBSD GENERIC and GENERIC_MP, and the multi-user disk image of the base sets |
 | `freebsd.wasm`, `freebsd-mp.wasm`, `freebsd.img.gz` | FreeBSD GENERIC and GENERIC_MP, and its disk image |
 | `openbsd.wasm`, `openbsd-mp.wasm`, `openbsd.img.gz` | OpenBSD GENERIC and GENERIC.MP, and its disk image |
-| `xnu.wasm` | XNU (macOS 15.6's kernel) as a wasm64 module, when unkernel's `kernel/xnu.sh` builds on macOS. Its root disk is a Mac's own macOS and is never published |
+| (no `xnu.wasm`) | XNU is built on macOS as a check but not published: it links kwemu (GPL-2.0-or-later) into APSL-2.0 code. `kernel/xnu.sh kernel` builds it on a Mac, `kernel/xnu.sh image` its root disk from that Mac's own macOS |
 
 Each kernel comes with a gzipped copy (`<file>.wasm.gz`), and `SHA256SUMS`
 lists everything. The release notes name the unkernel commit the assets were
@@ -28,7 +28,7 @@ tar xzf unkernel-darwin-aarch64.tar.gz      # or linux-x86_64, linux-aarch64, da
 ./unkernel --os netbsd                      # NetBSD multi-user, to a login (root, no password)
 ./unkernel --os freebsd --cpus 2            # FreeBSD on 2 CPUs (the -mp kernel)
 ./unkernel --os openbsd                     # OpenBSD
-./unkernel --os xnu --disk root.img         # XNU, with the root disk kernel/xnu.sh image built on your Mac
+./unkernel --os xnu --kernel kernel.wasm --disk root.img  # XNU: kernel and root disk both from kernel/xnu.sh on your Mac
 ./unkernel --kernel URL --initrd URL ...    # any kernel or initrd by URL, cached
 ./unkernel --help                           # everything else
 ```

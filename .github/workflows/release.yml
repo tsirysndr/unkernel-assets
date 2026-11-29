@@ -18,9 +18,10 @@
 #   openbsd.wasm    OpenBSD GENERIC (openbsd-mp.wasm: GENERIC.MP), openbsd.img.gz
 #                   (<os>.img.gz: the multi-user disk image of the base sets,
 #                   which `unkernel --os <os>` boots to a login)
-#   xnu.wasm        when unkernel has kernel/xnu.sh and its build (on macOS)
-#                   passes; a wasm64 module. Its root disk is a Mac's own macOS
-#                   (kernel/xnu.sh image), never published: --os xnu --disk root.img
+#   (no xnu.wasm:   the xnu job builds XNU on macOS as a check, but does not
+#                   upload it: kwemu is GPL-2.0-or-later and XNU APSL-2.0.
+#                   kernel/xnu.sh kernel builds it on a Mac; its root disk is
+#                   the Mac's own macOS, never published: --os xnu --disk root.img)
 #
 # plus a gzipped copy of each kernel (<file>.wasm.gz), the CLI as one
 # executable per platform, unkernel-<os>-<arch>.tar.gz for darwin and linux
@@ -167,11 +168,11 @@ jobs:
             "Built from https://github.com/$UNKERNEL_REPO/commit/$SHA." \
             "The CLI as one executable: unkernel-<os>-<arch>.tar.gz (darwin and linux, x86_64 and aarch64), with the Linux kernel unkernel.wasm (OpenZFS built in) embedded. \`unkernel\` boots Alpine (\`--distro debian\` Debian) from this release's images, \`unkernel --distro none\` the base shell, \`unkernel --os netbsd|freebsd|openbsd\` that system multi-user to a login (root, no password) from its kernel and disk image here, downloaded once into ~/.cache/unkernel." \
             "The kernels (<os>.wasm, <os>-mp.wasm for several CPUs), the BSDs' disk images (<os>.img.gz) and the distro images (alpine.erofs, debian.erofs, distros.json) are also here for other hosts: \`unkernel --kernel URL --initrd none --disk IMAGE --append ...\` as kernel/<os>.sh boot does." \
-            "xnu.wasm, when present, is XNU as a wasm64 module; its root disk is a Mac's own macOS (kernel/xnu.sh image in an unkernel checkout) and is never published: \`unkernel --os xnu --disk root.img\`.")"
+            "XNU: \`unkernel --os xnu --kernel kernel.wasm --disk root.img\` boots the wasm64 kernel kernel/xnu.sh builds on a Mac, with a root disk of that Mac's own macOS (kernel/xnu.sh image). Neither is published here.")"
           if [ "$HAS_XNU" != true ]; then
             notes="$(printf '%s\n\nNo xnu.wasm: this unkernel commit has no kernel/xnu.sh.' "$notes")"
           elif [ ! -f assets/xnu.wasm ]; then
-            notes="$(printf '%s\n\nNo xnu.wasm: its build failed (see the workflow run).' "$notes")"
+            notes="$(printf '%s\n\nNo xnu.wasm: it is built but not published (its licenses do not allow it yet); kernel/xnu.sh kernel builds it on a Mac.' "$notes")"
           fi
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" assets/* -R "$GITHUB_REPOSITORY" --clobber

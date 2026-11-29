@@ -446,11 +446,15 @@ jobs:
           cp vendor/build/xnu/obj/RELEASE_ARM64_WASM/kernel.wasm out/xnu.wasm
           ls -l out
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kernel-xnu
-          path: out/*.wasm
-          if-no-files-found: error
+      # Not uploaded, so not released: xnu.wasm links kwemu (GPL-2.0-or-later)
+      # into APSL-2.0 code, which neither license allows distributing, and a
+      # release of it would also need the APSL's notices and license text.
+      # The job still builds the kernel, as a check that the port compiles.
+      # - uses: actions/upload-artifact@v4
+      #   with:
+      #     name: kernel-xnu
+      #     path: out/*.wasm
+      #     if-no-files-found: error
 
 
   # The CLI as a single executable: unkernel's `pnpm build` (obuild: js/cli.ts
