@@ -20,6 +20,19 @@ built from.
 
 ## The CLI
 
+Install the latest release's executable into `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tsirysndr/unkernel-assets/main/install.sh | sh
+```
+
+`install.sh` picks the executable for this machine (darwin or linux, x86_64
+or aarch64), checks its SHA-256 against the release's `SHA256SUMS` and
+installs it. `UNKERNEL_VERSION=v261129-71166e8` (or `sh install.sh VERSION`)
+installs that release instead of the latest, `UNKERNEL_INSTALL_DIR` another
+directory (`sudo` is used when it is not writable). Or take the tarball from
+a release yourself:
+
 ```sh
 tar xzf unkernel-darwin-aarch64.tar.gz      # or linux-x86_64, linux-aarch64, darwin-x86_64
 ./unkernel                                  # Alpine on the Linux kernel (the image is downloaded once)
