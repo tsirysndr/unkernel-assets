@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Tsiry Sandratraina
 #
-# On every push to main (and by hand): build every kernel of tsirysndr/unkernel's
-# main (build.yml) and boot each one on the SDK host, as a check that the
-# release workflow would produce working assets:
+# On every push to main (and by hand): build every system of tsirysndr/unkernel's
+# main (build.yml, which also compiles the CLI executables and boots the base
+# shell and NetBSD from each) and boot each one on the SDK host, as a check
+# that the release workflow would produce working assets:
 #
-#   unkernel.wasm      the base shell, `uname -a`, then poweroff; again on 2 CPUs
+#   unkernel.wasm      the base shell, `uname -a`, then poweroff; again on 2 CPUs;
+#                      then Alpine and Debian from the distro images (the console
+#                      logs in as user), `uname -a`, then `sudo poweroff`
 #   <bsd>.wasm         single user from the root image (`run` of kernel/<bsd>.sh):
 #                      RETURN at init's shell prompt, `uname -a`, then `halt -p`;
-#                      the -mp kernel again on 2 CPUs
+#                      the -mp kernel again on 2 CPUs; then multi-user from the
+#                      disk image (`boot`): root at the login, `uname -a`, power off
 #
 # A boot passes when the CLI exits 0 (power off; 1 = halt or boot failure,
 # 124 = --timeout, 253 = panic, 254 = wasm trap) and the log has the system's
@@ -83,7 +87,9 @@ jobs:
       matrix:
         include:
           # append: the kernel command line; input: what the console gets
-          # ({N} = wait N s); expect: a line the log must have.
+          # ({N} = wait N s); expect: a line the log must have. image_*: the
+          # same for the multi-user boot from the disk image (kernel/<os>.sh
+          # boot's command line and memory).
           - os: linux
             mem: 256
             append: ""
@@ -94,16 +100,25 @@ jobs:
             append: "-s"
             input: '{20}\n{5}uname -a\n{3}halt -p\n'
             expect: "^NetBSD .* NetBSD "
+            image_mem: 256
+            image_append: "root=ld0a"
+            image_input: '{120}root\n{20}uname -a\n{5}shutdown -p now\n'
           - os: freebsd
             mem: 256
             append: "-s vfs.root.mountfrom=ufs:/dev/md0"
             input: '{20}\n{5}uname -a\n{3}/rescue/halt -p\n'
             expect: "^FreeBSD .* arm64"
+            image_mem: 256
+            image_append: "vfs.root.mountfrom=ufs:/dev/kwblk0"
+            image_input: '{120}root\n{20}uname -a\n{5}shutdown -p now\n'
           - os: openbsd
             mem: 1024
             append: "-s"
             input: '{20}\n{5}uname -a\n{3}halt -p\n'
             expect: "^OpenBSD .* arm64"
+            image_mem: 1024
+            image_append: ""
+            image_input: '{120}root\n{20}uname -a\n{5}halt -p\n'
     steps:
       # The SDK host (js/cli.ts) from the same unkernel commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,14 +152,18 @@ jobs:
           APPEND: ${{ matrix.append }}
           INPUT: ${{ matrix.input }}
           EXPECT: ${{ matrix.expect }}
+          IMAGE_MEM: ${{ matrix.image_mem }}
+          IMAGE_APPEND: ${{ matrix.image_append }}
+          IMAGE_INPUT: ${{ matrix.image_input }}
         run: |
           ls -l assets
-          boot() {  # boot KERNEL [CLI options...]: exit 0 and the expected line, or fail
-            local kernel="$1"; shift
+          # run KERNEL MEM INPUT APPEND [CLI options...]: exit 0 and the expected line, or fail
+          run() {
+            local kernel="$1" mem="$2" input="$3" append="$4"; shift 4
             echo "::group::$kernel $*"
             set +e
-            node js/cli.ts --kernel "assets/$kernel" --distro none --no-net --mem "$MEM" \
-              --timeout 900 --input "$INPUT" ${APPEND:+--append "$APPEND"} "$@" 2>&1 | tee boot.log
+            node js/cli.ts --kernel "assets/$kernel" --mem "$mem" --timeout 900 --input "$input" \
+              ${append:+--append "$append"} "$@" 2>&1 | tee boot.log
             status=${PIPESTATUS[0]}
             set -e
             echo "::endgroup::"
@@ -153,13 +172,20 @@ jobs:
             ! grep -q 'not found' boot.log || { echo "::error::$kernel: a command was not found"; return 1; }
             echo "$kernel: ok"
           }
+          boot() { run "$1" "$MEM" "$INPUT" "$APPEND" --distro none --no-net "${@:2}"; }
           case "$OS" in
           linux)
             boot unkernel.wasm
             boot unkernel.wasm --cpus 2
+            # The distro images: the console logs in as user (sudo without a password).
+            run unkernel.wasm 512 '{90}uname -a\n{5}sudo poweroff\n' "" --distro assets/alpine.erofs --no-net
+            run unkernel.wasm 1024 '{180}uname -a\n{5}sudo poweroff\n' "" --distro assets/debian.erofs --no-net
             ;;
           *)
             boot "$OS.wasm" --initrd assets/root.fs
             boot "$OS-mp.wasm" --initrd assets/root.fs --cpus 2
+            # Multi-user from the disk image, as kernel/<os>.sh boot and the CLI's --os do.
+            gunzip -k "assets/$OS.img.gz"
+            run "$OS.wasm" "$IMAGE_MEM" "$IMAGE_INPUT" "$IMAGE_APPEND" --initrd none --disk "assets/$OS.img" --snapshot --distro none
             ;;
           esac
