@@ -408,6 +408,11 @@ jobs:
           path: distro/*
           if-no-files-found: error
 
+  zircon:
+    uses: ./.github/workflows/zircon.yml
+    with:
+      sha: ${{ inputs.sha }}
+
   # XNU builds on macOS only (kernel/xnu.sh: MIG needs Xcode's clang), with
   # Homebrew's clang and lld (22) where the script looks for them
   # (/opt/homebrew/opt/llvm/bin, /opt/homebrew/bin/wasm-ld). The kernel is a
@@ -415,47 +420,6 @@ jobs:
   # needs an engine with memory64: the CLI executables turn it on. A failure
   # here does not hold back the other systems (continue-on-error): the
   # release then has no xnu.wasm and says so.
-  zircon:
-    name: Zircon wasm64 kernels
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.UNKERNEL_REPO }}
-          ref: ${{ inputs.sha }}
-          persist-credentials: false
-      - name: Check source availability
-        id: source
-        run: test ! -f kernel/zircon.sh || echo "available=true" >> "$GITHUB_OUTPUT"
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        if: steps.source.outputs.available == 'true'
-        with:
-          version: 0.16.0
-      - name: Install the kernel and FIDL toolchains
-        if: steps.source.outputs.available == 'true'
-        run: |
-          brew install llvm@22 lld@22 openssl@3 zstd ninja
-          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
-          sdk=$(DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer xcrun --sdk macosx --show-sdk-path)
-          test -f "$sdk/usr/include/c++/v1/__config"
-          echo "LIBCXX_INCLUDE=$sdk/usr/include/c++/v1" >> "$GITHUB_ENV"
-      - name: Build and validate both kernels
-        if: steps.source.outputs.available == 'true'
-        run: |
-          kernel/zircon.sh kernel
-          kernel/zircon.sh kernel-smp
-          mkdir -p out
-          cp vendor/build/zircon/zircon.wasm out/zircon.wasm
-          cp vendor/build/zircon/zircon-smp.wasm out/zircon-mp.wasm
-          for image in out/*.wasm; do llvm-readobj --file-headers "$image" | grep -q 'Format: WASM'; done
-      - uses: actions/upload-artifact@v4
-        if: steps.source.outputs.available == 'true'
-        with:
-          name: kernel-zircon
-          path: out/*.wasm
-          if-no-files-found: error
-
   xnu:
     name: xnu
     if: inputs.has_xnu == 'true'

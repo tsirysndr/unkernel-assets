@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+name: Zircon
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: unkernel revision to build and publish
+        required: true
+        default: main
+permissions:
+  contents: read
+env:
+  UNKERNEL_REPO: tsirysndr/unkernel
+jobs:
+  zircon:
+    name: Zircon wasm64 kernels
+    runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UNKERNEL_REPO }}
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Check source availability
+        id: source
+        run: |
+          if test -f kernel/zircon.sh; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          elif test "$GITHUB_EVENT_NAME" = workflow_dispatch; then
+            echo "::error::Zircon build script missing at requested revision"
+            exit 1
+          fi
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: steps.source.outputs.available == 'true'
+        with:
+          version: 0.16.0
+      - name: Install the kernel and FIDL toolchains
+        if: steps.source.outputs.available == 'true'
+        run: |
+          brew install llvm@22 lld@22 openssl@3 zstd ninja go
+          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
+          sdk=$(DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer xcrun --sdk macosx --show-sdk-path)
+          test -f "$sdk/usr/include/c++/v1/__config"
+          echo "LIBCXX_INCLUDE=$sdk/usr/include/c++/v1" >> "$GITHUB_ENV"
+      - name: Build and validate both kernels
+        if: steps.source.outputs.available == 'true'
+        run: |
+          kernel/zircon.sh kernel
+          kernel/zircon.sh kernel-smp
+          mkdir -p out
+          cp vendor/build/zircon/zircon.wasm out/zircon.wasm
+          cp vendor/build/zircon/zircon-smp.wasm out/zircon-mp.wasm
+          for image in out/*.wasm; do llvm-readobj --file-headers "$image" | grep -q 'Format: WASM'; done
+      - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.available == 'true'
+        with:
+          name: kernel-zircon
+          path: out/*.wasm
+          if-no-files-found: error
+
+
+  publish:
+    if: github.workflow == 'Zircon' && github.event_name == 'workflow_dispatch' && needs.zircon.outputs.commit != ''
+    needs: zircon
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-zircon
+          path: assets
+      - name: Publish the standalone kernel release
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.zircon.outputs.commit }}
+        run: |
+          gzip -9 -k ./*.wasm
+          sha256sum ./*.wasm ./*.wasm.gz > SHA256SUMS
+          tag="zircon-${COMMIT:0:12}"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" ./* -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "Zircon wasm64 (${COMMIT:0:12})" --notes "UP and SMP kernels built from https://github.com/$UNKERNEL_REPO/commit/$COMMIT."
+          fi
