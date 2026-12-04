@@ -31,6 +31,7 @@ jobs:
     uses: ./.github/workflows/zircon.yml
     with:
       sha: ${{ needs.source.outputs.sha }}
+      debian: true
   publish:
     needs: [source, build]
     runs-on: ubuntu-24.04
@@ -41,18 +42,22 @@ jobs:
         with:
           name: kernel-zircon
           path: assets
-      - name: Publish the standalone kernel release
+      - uses: actions/download-artifact@v4
+        with:
+          name: zircon-debian
+          path: assets
+      - name: Publish the standalone Zircon release
         working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.source.outputs.sha }}
         run: |
           gzip -9 -k ./*.wasm
-          sha256sum ./*.wasm ./*.wasm.gz > SHA256SUMS
+          sha256sum ./*.wasm ./*.wasm.gz ./debian.zbi > SHA256SUMS
           tag="zircon-${COMMIT:0:12}"
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" ./* -R "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$tag" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-              --title "Zircon wasm64 (${COMMIT:0:12})" --notes "UP and SMP kernels built from https://github.com/$UNKERNEL_REPO/commit/$COMMIT."
+              --title "Zircon wasm64 (${COMMIT:0:12})" --notes "UP and SMP kernels with the terminal-only Starnix Debian boot image built from https://github.com/$UNKERNEL_REPO/commit/$COMMIT."
           fi
