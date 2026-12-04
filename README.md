@@ -12,6 +12,7 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 | `netbsd.wasm`, `netbsd-mp.wasm`, `netbsd.img.gz` | NetBSD GENERIC and GENERIC_MP, and the multi-user disk image of the base sets |
 | `freebsd.wasm`, `freebsd-mp.wasm`, `freebsd.img.gz` | FreeBSD GENERIC and GENERIC_MP, and its disk image |
 | `openbsd.wasm`, `openbsd-mp.wasm`, `openbsd.img.gz` | OpenBSD GENERIC and GENERIC.MP, and its disk image |
+| `zircon.wasm`, `zircon-mp.wasm` | Zircon wasm64 kernels for one or multiple CPUs. Supply a matching Fuchsia boot image (ZBI) to boot userspace. |
 | (no `xnu.wasm`) | XNU is built on macOS as a check but not published: it links kwemu (GPL-2.0-or-later) into APSL-2.0 code. `kernel/xnu.sh kernel` builds it on a Mac, `kernel/xnu.sh image` its root disk from that Mac's own macOS |
 
 Each kernel comes with a gzipped copy (`<file>.wasm.gz`), and `SHA256SUMS`
