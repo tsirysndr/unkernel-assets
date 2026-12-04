@@ -63,6 +63,9 @@ jobs:
     name: ${{ matrix.os }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      LLVM_BIN: /usr/lib/llvm-22/bin
+      WASM_LD: /usr/lib/llvm-22/bin/wasm-ld
     strategy:
       fail-fast: false
       matrix:
@@ -140,9 +143,6 @@ jobs:
           key: netbsd-tools-${{ hashFiles('kernel/netbsd.sh', 'kernel/patches/netbsd/**') }}
       - name: Build NetBSD's tools
         if: matrix.os == 'freebsd' && steps.nbtools.outputs.cache-hit != 'true'
-        env:
-          LLVM_BIN: /usr/lib/llvm-22/bin
-          WASM_LD: /usr/lib/llvm-22/bin/wasm-ld
         run: |
           kernel/netbsd.sh src
           kernel/netbsd.sh tools
@@ -154,9 +154,6 @@ jobs:
           key: ${{ steps.nbtools.outputs.cache-primary-key }}
 
       - name: Build the kernel and the root image
-        env:
-          LLVM_BIN: /usr/lib/llvm-22/bin
-          WASM_LD: /usr/lib/llvm-22/bin/wasm-ld
         run: |
           export WASM_OPT="$PWD/vendor/toolchain/binaryen/bin/wasm-opt"
           kernel/${{ matrix.os }}.sh src
