@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+name: Publish Zircon
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: unkernel revision to build and publish
+        required: true
+        default: main
+permissions:
+  contents: read
+env:
+  UNKERNEL_REPO: tsirysndr/unkernel
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        env:
+          REF: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$UNKERNEL_REPO/commits/$REF" --jq .sha)
+          gh api "repos/$UNKERNEL_REPO/contents/kernel/zircon.sh?ref=$sha" --silent
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  build:
+    needs: source
+    uses: ./.github/workflows/zircon.yml
+    with:
+      sha: ${{ needs.source.outputs.sha }}
+  publish:
+    needs: [source, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-zircon
+          path: assets
+      - name: Publish the standalone kernel release
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.source.outputs.sha }}
+        run: |
+          gzip -9 -k ./*.wasm
+          sha256sum ./*.wasm ./*.wasm.gz > SHA256SUMS
+          tag="zircon-${COMMIT:0:12}"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" ./* -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "Zircon wasm64 (${COMMIT:0:12})" --notes "UP and SMP kernels built from https://github.com/$UNKERNEL_REPO/commit/$COMMIT."
+          fi

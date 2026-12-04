@@ -7,12 +7,6 @@ on:
       sha:
         required: true
         type: string
-  workflow_dispatch:
-    inputs:
-      sha:
-        description: unkernel revision to build and publish
-        required: true
-        default: main
 permissions:
   contents: read
 env:
@@ -67,31 +61,3 @@ jobs:
           name: kernel-zircon
           path: out/*.wasm
           if-no-files-found: error
-
-
-  publish:
-    if: github.workflow == 'Zircon' && github.event_name == 'workflow_dispatch' && needs.zircon.outputs.commit != ''
-    needs: zircon
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: kernel-zircon
-          path: assets
-      - name: Publish the standalone kernel release
-        working-directory: assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ needs.zircon.outputs.commit }}
-        run: |
-          gzip -9 -k ./*.wasm
-          sha256sum ./*.wasm ./*.wasm.gz > SHA256SUMS
-          tag="zircon-${COMMIT:0:12}"
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" ./* -R "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$tag" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-              --title "Zircon wasm64 (${COMMIT:0:12})" --notes "UP and SMP kernels built from https://github.com/$UNKERNEL_REPO/commit/$COMMIT."
-          fi
