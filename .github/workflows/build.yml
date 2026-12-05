@@ -168,25 +168,28 @@ jobs:
 
       # The multi-user disk image (the base sets, configured for this machine:
       # kernel/<os>.sh image), gzipped: mostly free space (0.5 to 2 GiB).
-      - name: Identify NetBSD package repository contents
-        if: matrix.os == 'netbsd'
-        id: netbsd-packages
+      - name: Identify package repository contents
+        id: packages
         shell: bash
         run: |
           set -o pipefail
-          digest=$(curl -fsSL --retry 3 https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/aarch64/11.1/All/pkg_summary.bz2 | sha256sum)
+          case "${{ matrix.os }}" in
+            netbsd) catalog=https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/aarch64/11.1/All/pkg_summary.bz2 ;;
+            freebsd) catalog=https://pkg.freebsd.org/FreeBSD:15:aarch64/quarterly/packagesite.pkg ;;
+            openbsd) catalog=https://cdn.openbsd.org/pub/OpenBSD/8.0/packages/aarch64/SHA256 ;;
+          esac
+          digest=$(curl -fsSL --retry 3 "$catalog" | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
 
-      - name: Restore the configured NetBSD disk
-        if: matrix.os == 'netbsd'
-        id: netbsd-disk
+      - name: Restore the configured BSD disk
+        id: disk
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: image/netbsd.img.gz
-          key: netbsd-disk-v1-${{ steps.netbsd-packages.outputs.digest }}-${{ hashFiles('kernel/netbsd.sh', 'kernel/tools/netbsd-image-spec.py', 'kernel/patches/netbsd/**', 'guest/netbsd/**', 'guest/bsd/**', 'guest/src/kwforward.c', 'guest/lib/console-neofetch.sh', 'guest/tools/install-console-tools.sh', 'kernel/tools/env.sh') }}
+          path: image/${{ matrix.os }}.img.gz
+          key: ${{ matrix.os }}-disk-v2-${{ steps.packages.outputs.digest }}-${{ hashFiles(format('kernel/{0}.sh', matrix.os), format('kernel/tools/{0}*', matrix.os), format('kernel/patches/{0}/**', matrix.os), format('guest/{0}/**', matrix.os), 'guest/tools/install-rex.sh', 'guest/tools/rex-freebsd.sh', 'kernel/netbsd.sh', 'guest/bsd/**', 'guest/src/kwforward.c', 'guest/lib/console-neofetch.sh', 'guest/tools/install-console-tools.sh', 'kernel/tools/env.sh') }}
 
       - name: Build the disk image
-        if: steps.netbsd-disk.outputs.cache-hit != 'true'
+        if: steps.disk.outputs.cache-hit != 'true'
         run: |
           node --version
           log=vendor/build/${{ matrix.os }}/pkgs.log
@@ -202,12 +205,12 @@ jobs:
           gzip -6 -c "vendor/build/${{ matrix.os }}/${{ matrix.os }}.img" > "image/${{ matrix.os }}.img.gz"
           ls -l image
 
-      - name: Save the configured NetBSD disk
-        if: matrix.os == 'netbsd' && steps.netbsd-disk.outputs.cache-hit != 'true'
+      - name: Save the configured BSD disk
+        if: steps.disk.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: image/netbsd.img.gz
-          key: ${{ steps.netbsd-disk.outputs.cache-primary-key }}
+          path: image/${{ matrix.os }}.img.gz
+          key: ${{ steps.disk.outputs.cache-primary-key }}
 
       - name: Save downloads
         if: steps.downloads.outputs.cache-hit != 'true'
