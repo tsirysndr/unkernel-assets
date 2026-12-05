@@ -9,7 +9,7 @@
 #                   built in (KW_ZFS=1: OpenZFS at unkernel's pinned commit with
 #                   kernel/patches/zfs, configured against the kernel and copied
 #                   in as fs/zfs; the job fails if the kernel lacks CONFIG_ZFS)
-#   alpine.erofs, debian.erofs, distros.json
+#   alpine.erofs, debian.erofs, nixos.erofs, distros.json
 #                   the distro images it boots (--distro alpine, the default,
 #                   or debian) and their index, which the CLI reads from this
 #                   release
@@ -168,7 +168,7 @@ jobs:
             "Built from https://github.com/$UNKERNEL_REPO/commit/$SHA by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (this repository at $GITHUB_SHA)." \
             "Install the CLI: \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | UNKERNEL_VERSION=v$VERSION sh\` (without UNKERNEL_VERSION: the latest release)." \
             "The CLI as one executable: unkernel-<os>-<arch>.tar.gz (darwin and linux, x86_64 and aarch64), with the Linux kernel unkernel.wasm (OpenZFS built in) embedded. \`unkernel\` boots Alpine (\`--distro debian\` Debian) from this release's images, \`unkernel --distro none\` the base shell, \`unkernel --os netbsd|freebsd|openbsd\` that system multi-user to a login (root, no password) from its kernel and disk image here, downloaded once into ~/.cache/unkernel." \
-            "The kernels (<os>.wasm, <os>-mp.wasm for several CPUs), the BSDs' disk images (<os>.img.gz) and the distro images (alpine.erofs, debian.erofs, distros.json) are also here for other hosts: \`unkernel --kernel URL --initrd none --disk IMAGE --append ...\` as kernel/<os>.sh boot does." \
+            "The kernels (<os>.wasm, <os>-mp.wasm for several CPUs), the BSDs' disk images (<os>.img.gz) and the distro images (alpine.erofs, debian.erofs, nixos.erofs, distros.json) are also here for other hosts: \`unkernel --kernel URL --initrd none --disk IMAGE --append ...\` as kernel/<os>.sh boot does." \
             "XNU: \`unkernel --os xnu --kernel kernel.wasm --disk root.img\` boots the wasm64 kernel kernel/xnu.sh builds on a Mac, with a root disk of that Mac's own macOS (kernel/xnu.sh image). Neither is published here.")"
           if [ "$HAS_XNU" != true ]; then
             notes="$(printf '%s\n\nNo xnu.wasm: this unkernel commit has no kernel/xnu.sh.' "$notes")"

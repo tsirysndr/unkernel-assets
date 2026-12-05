@@ -364,6 +364,7 @@ jobs:
             echo "::error::the Debian image was built without apt's cache"
             exit 1
           fi
+          mkdir -p distro
           cat vendor/build/distro/distros.json
           # shellcheck disable=SC2016 # JavaScript, not shell
           node -e '
@@ -374,17 +375,18 @@ jobs:
             if (j.abi !== want) fail(`abi ${j.abi}, include/kw_emu.h has ${want}`);
             if (!j.base) fail("no base id");
             const names = j.distros.map((d) => d.name).sort().join(",");
-            if (names !== "alpine,debian") fail(`distros ${names}, expected alpine,debian`);
+            const expected = fs.existsSync("guest/distro/nixos/build.sh") ? "alpine,debian,nixos" : "alpine,debian";
+            if (names !== expected) fail(`distros ${names}, expected ${expected}`);
             for (const d of j.distros) {
               if (!/^[a-z0-9]+\.erofs$/.test(d.file)) fail(`${d.name}: ${d.file} is not an erofs image`);
               const b = fs.readFileSync(`vendor/build/distro/${d.file}`);
               const sum = crypto.createHash("sha256").update(b).digest("hex");
               if (b.length !== d.size || sum !== d.sha256) fail(`${d.file}: ${b.length} bytes, ${sum}`);
+              fs.linkSync(`vendor/build/distro/${d.file}`, `distro/${d.file}`);
             }
             console.log(`ok: abi ${j.abi}, ${j.base}, ${j.distros.map((d) => d.file).join(", ")}`);
           '
-          mkdir -p distro
-          cp vendor/build/distro/distros.json vendor/build/distro/alpine.erofs vendor/build/distro/debian.erofs distro/
+          cp vendor/build/distro/distros.json distro/
           ls -l distro
 
       - name: Save downloads
