@@ -168,9 +168,34 @@ jobs:
 
       # The multi-user disk image (the base sets, configured for this machine:
       # kernel/<os>.sh image), gzipped: mostly free space (0.5 to 2 GiB).
+      - name: Identify NetBSD package repository contents
+        if: matrix.os == 'netbsd'
+        id: netbsd-packages
+        shell: bash
+        run: |
+          set -o pipefail
+          digest=$(curl -fsSL --retry 3 https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/aarch64/11.1/All/pkg_summary.bz2 | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the configured NetBSD disk
+        if: matrix.os == 'netbsd'
+        id: netbsd-disk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: image/netbsd.img.gz
+          key: netbsd-disk-v1-${{ steps.netbsd-packages.outputs.digest }}-${{ hashFiles('kernel/netbsd.sh', 'kernel/tools/netbsd-image-spec.py', 'kernel/patches/netbsd/**', 'guest/netbsd/**', 'guest/bsd/**', 'guest/src/kwforward.c', 'guest/lib/console-neofetch.sh', 'guest/tools/install-console-tools.sh', 'kernel/tools/env.sh') }}
+
       - name: Build the disk image
+        if: steps.netbsd-disk.outputs.cache-hit != 'true'
         run: |
           node --version
+          if [ "${{ matrix.os }}" = netbsd ]; then
+            log=vendor/build/netbsd/pkgs.log
+            touch "$log"
+            tail -n 0 -F "$log" &
+            monitor=$!
+            trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          fi
           kernel/${{ matrix.os }}.sh image || {
             log=vendor/build/${{ matrix.os }}/pkgs.log
             [ -f "$log" ] && { echo "::group::$log (last 120 lines)"; tail -120 "$log"; echo "::endgroup::"; }
@@ -179,6 +204,13 @@ jobs:
           mkdir -p image
           gzip -6 -c "vendor/build/${{ matrix.os }}/${{ matrix.os }}.img" > "image/${{ matrix.os }}.img.gz"
           ls -l image
+
+      - name: Save the configured NetBSD disk
+        if: matrix.os == 'netbsd' && steps.netbsd-disk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: image/netbsd.img.gz
+          key: ${{ steps.netbsd-disk.outputs.cache-primary-key }}
 
       - name: Save downloads
         if: steps.downloads.outputs.cache-hit != 'true'
