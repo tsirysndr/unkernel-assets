@@ -384,18 +384,143 @@ jobs:
           cp vendor/build/bundle/unkernel.wasm out/unkernel.wasm
           ls -l out; sha256sum out/unkernel.wasm
 
-      # alpine.erofs and debian.erofs with distros.json, after the base bundle:
-      # the Debian image boots on it to make apt's source cache, and
-      # distros.json takes its ABI and base id from it (as unkernel's own
-      # release workflow builds them). The CLI downloads them from the release
-      # by name (--distro alpine, the default, or debian).
-      - name: Build the distro images
+      - name: Save downloads
+        if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor/downloads
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-linux
+          path: out/*.wasm
+          if-no-files-found: error
+
+  distro-tools:
+    name: Prepare Linux distro builds
+    runs-on: ubuntu-24.04
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UNKERNEL_REPO }}
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
+
+      - name: Discover distros
+        id: list
         run: |
-          KW_DISTRO_FORMATS=erofs kernel/build.sh distro 2>&1 | tee distro.log
-          if grep -q "has no apt cache" distro.log; then
+          names=$(guest/build.sh list | awk '{print $1}' | jq -R . | jq -cs 'sort | select(length > 0)')
+          test -n "$names"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+      - name: Build the shared EROFS tools
+        run: |
+          guest/tools/erofs-utils.sh
+          tar -czf erofs-tools.tar.gz -C vendor/toolchain/erofs-utils bin .stamp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: erofs-tools
+          path: erofs-tools.tar.gz
+          retention-days: 1
+
+  distro-image:
+    name: Linux image (${{ matrix.distro }})
+    needs: [linux, distro-tools]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJSON(needs.distro-tools.outputs.names) }}
+    env:
+      KW_RELEASE: "1"
+      KW_DISTRO_FORMATS: erofs
+      KW_DISTRO_REPORT: "0"
+      DISTRO: ${{ matrix.distro }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UNKERNEL_REPO }}
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install image build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends patchelf zstd
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-linux
+          path: vendor/build/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: erofs-tools
+      - name: Build and verify the image
+        run: |
+          mkdir -p vendor/toolchain/erofs-utils
+          tar xzf erofs-tools.tar.gz -C vendor/toolchain/erofs-utils
+          guest/build.sh distro "$DISTRO" 2>&1 | tee distro.log
+          if [[ $DISTRO == debian ]] && grep -q "has no apt cache" distro.log; then
             echo "::error::the Debian image was built without apt's cache"
             exit 1
           fi
+          test -s "vendor/build/distro/$DISTRO.erofs"
+          test -s "vendor/build/distro/$DISTRO.id"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: erofs-part-${{ matrix.distro }}
+          path: |
+            vendor/build/distro/${{ matrix.distro }}.erofs
+            vendor/build/distro/${{ matrix.distro }}.id
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  distro-index:
+    name: Assemble Linux distro images
+    needs: distro-image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UNKERNEL_REPO }}
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-linux
+          path: vendor/build/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: erofs-part-*
+          path: vendor/build/distro
+          merge-multiple: true
+      - name: Verify the release index and images
+        run: |
+          guest/build.sh index
           mkdir -p distro
           cat vendor/build/distro/distros.json
           # shellcheck disable=SC2016 # JavaScript, not shell
@@ -421,21 +546,10 @@ jobs:
           cp vendor/build/distro/distros.json distro/
           ls -l distro
 
-      - name: Save downloads
-        if: steps.downloads.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: vendor/downloads
-          key: ${{ steps.downloads.outputs.cache-primary-key }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kernel-linux
-          path: out/*.wasm
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: distro-linux
+          compression-level: 0
           path: distro/*
           if-no-files-found: error
 
