@@ -359,7 +359,7 @@ jobs:
       # by name (--distro alpine, the default, or debian).
       - name: Build the distro images
         run: |
-          kernel/build.sh distro 2>&1 | tee distro.log
+          KW_DISTRO_FORMATS=erofs kernel/build.sh distro 2>&1 | tee distro.log
           if grep -q "has no apt cache" distro.log; then
             echo "::error::the Debian image was built without apt's cache"
             exit 1
@@ -375,7 +375,7 @@ jobs:
             if (j.abi !== want) fail(`abi ${j.abi}, include/kw_emu.h has ${want}`);
             if (!j.base) fail("no base id");
             const names = j.distros.map((d) => d.name).sort().join(",");
-            const expected = fs.existsSync("guest/distro/nixos/build.sh") ? "alpine,debian,nixos" : "alpine,debian";
+            const expected = fs.readdirSync("guest/distro").filter(n => fs.existsSync(`guest/distro/${n}/build.sh`)).sort().join(",");
             if (names !== expected) fail(`distros ${names}, expected ${expected}`);
             for (const d of j.distros) {
               if (!/^[a-z0-9]+\.erofs$/.test(d.file)) fail(`${d.name}: ${d.file} is not an erofs image`);
