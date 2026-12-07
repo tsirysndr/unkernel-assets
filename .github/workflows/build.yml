@@ -382,6 +382,9 @@ jobs:
           kernel/build.sh base
           mkdir -p out
           cp vendor/build/bundle/unkernel.wasm out/unkernel.wasm
+          tar -C vendor/build -czf out/worker-linux.tar.gz bundle/unkernel.wasm \
+            kernel-smp/vmlinux32.wasm initramfs/base.cpio disk/kwdata.kwsparse.gz
+          (cd out && sha256sum ./worker-linux.tar.gz > worker-linux.tar.gz.sha256)
           ls -l out; sha256sum out/unkernel.wasm
 
       - name: Save downloads
@@ -394,7 +397,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: kernel-linux
-          path: out/*.wasm
+          path: |
+            out/*.wasm
+            out/worker-linux.tar.gz*
           if-no-files-found: error
 
   distro-tools:

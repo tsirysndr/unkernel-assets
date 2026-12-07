@@ -8,6 +8,7 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 | --- | --- |
 | `unkernel-<os>-<arch>.tar.gz` | The `unkernel` CLI as one executable for `darwin` and `linux` on `x86_64` and `aarch64`: unkernel's `dist/cli.mjs` compiled by [Bun](https://bun.sh) with `unkernel.wasm` embedded, and this release as the place it downloads the other assets from |
 | `unkernel-native-<os>-<arch>.tar.gz` | Rust/Wasmtime CLI from `native/wasmtime-host`, including `unkernel-native serve` for private workers. Each archive includes the source commit and has a SHA-256 sidecar. |
+| `worker-linux.tar.gz` | Linux kernel bundle, SMP kernel, base initramfs and writable disk template for automatic private worker setup. |
 | `unkernel.wasm` | Linux with OpenZFS built in (`KW_ZFS=1`, unkernel's `.agents/kernel/zfs.md`): the base bundle, kernel and initramfs; the build fails if the kernel lacks `CONFIG_ZFS` |
 | `alpine.erofs`, `debian.erofs`, `distros.json` | The distro images Linux boots (`--distro alpine`, the default, or `debian`) and their index |
 | `netbsd.wasm`, `netbsd-mp.wasm`, `netbsd.img.gz` | NetBSD GENERIC and GENERIC_MP, and the multi-user disk image of the base sets |
@@ -66,7 +67,7 @@ need and, behind an option the executable turns on for itself, the memory64
 the wasm64 XNU kernel needs. On x86_64 it needs a CPU with AVX2 (Bun's
 default build). `cli/entry.mjs` is its entry.
 
-For private workers processing raw kernels, also install [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) and put its `bin` directory on PATH. Check with `wasm-opt --version`. Run `unkernel-native precompile /path/to/kernel.wasm` on the worker before starting guests to warm its local Wasmtime cache.
+For a private worker, run the enrollment command from the SSH dashboard. The agent installs the worker tools, prepares the Linux assets and precompiles the kernels on the worker.
 
 ## Checks
 
