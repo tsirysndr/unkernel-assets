@@ -6,8 +6,8 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 
 | Asset | What |
 | --- | --- |
-| `unkernel-<os>-<arch>.tar.gz` | The `unkernel` CLI as one executable for `darwin` and `linux` on `x86_64` and `aarch64`: unkernel's `dist/cli.mjs` compiled by [Bun](https://bun.sh) with `unkernel.wasm` embedded, and this release as the place it downloads the other assets from |
-| `unkernel-native-<os>-<arch>.tar.gz` | Rust/Wasmtime CLI from `native/wasmtime-host`, including `unkernel-native serve` for private workers. Each archive includes the source commit and has a SHA-256 sidecar. |
+| `unkernel-<os>-<arch>.tar.gz` | The `unkernel` CLI as one executable for `darwin`, `linux` and Alpine (`linux-musl`) on `x86_64` and `aarch64`: unkernel's `dist/cli.mjs` compiled by [Bun](https://bun.sh) with `unkernel.wasm` embedded, and this release as the place it downloads the other assets from |
+| `unkernel-native-<os>-<arch>.tar.gz` | Rust/Wasmtime CLI from `native/wasmtime-host`, including `unkernel-native serve` for private workers. Each archive has a SHA-256 sidecar. |
 | `worker-linux.tar.gz` | Linux kernel bundle, SMP kernel, base initramfs and writable disk template for automatic private worker setup. |
 | `unkernel.wasm` | Linux with OpenZFS built in (`KW_ZFS=1`, unkernel's `.agents/kernel/zfs.md`): the base bundle, kernel and initramfs; the build fails if the kernel lacks `CONFIG_ZFS` |
 | `alpine.erofs`, `debian.erofs`, `distros.json` | The distro images Linux boots (`--distro alpine`, the default, or `debian`) and their index |
@@ -18,7 +18,7 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 | (no `xnu.wasm`) | XNU is built on macOS as a check but not published: it links kwemu (GPL-2.0-or-later) into APSL-2.0 code. `kernel/xnu.sh kernel` builds it on a Mac, `kernel/xnu.sh image` its root disk from that Mac's own macOS |
 
 Each kernel comes with a gzipped copy (`<file>.wasm.gz`), and `SHA256SUMS`
-lists everything. The release notes name the unkernel commit the assets were
+lists assets packaged together. Alpine CLI archives also have individual SHA-256 files. The release notes name the unkernel commit the assets were
 built from.
 
 ## The CLI

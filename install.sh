@@ -36,12 +36,13 @@ Darwin) os=darwin ;;
 Linux) os=linux ;;
 *) die "$(uname -s) is not a platform with a release (darwin, linux)" ;;
 esac
+if [ "$os" = linux ] && [ -f /etc/alpine-release ]; then os=linux-musl; fi
 case $(uname -m) in
 x86_64 | amd64) arch=x86_64 ;;
 arm64 | aarch64) arch=aarch64 ;;
 *) die "$(uname -m) is not an architecture with a release (x86_64, aarch64)" ;;
 esac
-if [ "$tools" != unkernel-native ] && [ "$arch" = x86_64 ] && [ "$os" = linux ] && [ -r /proc/cpuinfo ] && ! grep -q avx2 /proc/cpuinfo; then
+if [ "$tools" != unkernel-native ] && [ "$arch" = x86_64 ] && [ "$os" != darwin ] && [ -r /proc/cpuinfo ] && ! grep -q avx2 /proc/cpuinfo; then
 	printf 'install.sh: warning: this CPU has no AVX2, which the x86_64 executable needs\n' >&2
 fi
 
@@ -78,9 +79,9 @@ printf 'install.sh: %s for %s-%s from %s (%s)\n' "$tools" "$os" "$arch" "$REPO" 
 # Verify and unpack all selected programs before replacing either executable.
 for tool in $tools; do
 	file=$tool-$os-$arch.tar.gz
-	case $tool in
-	unkernel) manifest=SHA256SUMS ;;
-	unkernel-native) manifest=$file.sha256 ;;
+	case "$tool:$os" in
+	unkernel-native:*|*:linux-musl) manifest=$file.sha256 ;;
+	*) manifest=SHA256SUMS ;;
 	esac
 	fetch "$base/$manifest" "$tmp/$manifest" || die "missing $manifest in $VERSION; for older releases use UNKERNEL_CLI=unkernel"
 	expected=$(awk -v name="./$file" '$2 == name { print $1 }' "$tmp/$manifest")
