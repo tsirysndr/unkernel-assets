@@ -66,6 +66,8 @@ need and, behind an option the executable turns on for itself, the memory64
 the wasm64 XNU kernel needs. On x86_64 it needs a CPU with AVX2 (Bun's
 default build). `cli/entry.mjs` is its entry.
 
+For private workers processing raw kernels, also install [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) and put its `bin` directory on PATH. Check with `wasm-opt --version`. Run `unkernel-native precompile /path/to/kernel.wasm` on the worker before starting guests to warm its local Wasmtime cache.
+
 ## Checks
 
 `.github/workflows/ci.yml` builds the same assets on every push to `main`
