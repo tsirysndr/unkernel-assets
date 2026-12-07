@@ -7,6 +7,7 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 | Asset | What |
 | --- | --- |
 | `unkernel-<os>-<arch>.tar.gz` | The `unkernel` CLI as one executable for `darwin` and `linux` on `x86_64` and `aarch64`: unkernel's `dist/cli.mjs` compiled by [Bun](https://bun.sh) with `unkernel.wasm` embedded, and this release as the place it downloads the other assets from |
+| `unkernel-native-<os>-<arch>.tar.gz` | Rust/Wasmtime CLI from `native/wasmtime-host`, including `unkernel-native serve` for private workers. Each archive includes the source commit and has a SHA-256 sidecar. |
 | `unkernel.wasm` | Linux with OpenZFS built in (`KW_ZFS=1`, unkernel's `.agents/kernel/zfs.md`): the base bundle, kernel and initramfs; the build fails if the kernel lacks `CONFIG_ZFS` |
 | `alpine.erofs`, `debian.erofs`, `distros.json` | The distro images Linux boots (`--distro alpine`, the default, or `debian`) and their index |
 | `netbsd.wasm`, `netbsd-mp.wasm`, `netbsd.img.gz` | NetBSD GENERIC and GENERIC_MP, and the multi-user disk image of the base sets |
@@ -27,15 +28,15 @@ With [Homebrew](https://brew.sh), on macOS or Linux:
 brew install tsirysndr/tap/unkernel
 ```
 
-Or install the latest release's executable into `~/.local/bin`:
+Or install both the standalone boot CLI (`unkernel`) and the Rust worker CLI (`unkernel-native`) into `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tsirysndr/unkernel-assets/main/install.sh | sh
 ```
 
 `install.sh` picks the executable for this machine (darwin or linux, x86_64
-or aarch64), checks its SHA-256 against the release's `SHA256SUMS` and
-installs it. `UNKERNEL_VERSION=v261129-71166e8` (or `sh install.sh VERSION`)
+or aarch64), verifies each archive against its release checksum and
+installs the selected programs. Use `UNKERNEL_CLI=unkernel-native sh install.sh` for just the Rust CLI or `UNKERNEL_CLI=unkernel sh install.sh` for just the original CLI, including releases that predate the Rust archives. `UNKERNEL_VERSION=v261129-71166e8` (or `sh install.sh VERSION`)
 installs that release instead of the latest, `UNKERNEL_INSTALL_DIR` another
 directory (`sudo` is used when it is not writable). Or take the tarball from
 a release yourself:
