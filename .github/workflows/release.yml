@@ -48,13 +48,7 @@ on:
       unkernel_ref:
         description: Ref of tsirysndr/unkernel to build (branch, tag or commit)
         default: main
-      alpine-workers:
-    needs: [source, build]
-    uses: ./.github/workflows/alpine-worker.yml
-    with:
-      tag: v${{ needs.source.outputs.version }}
-
-  release:
+      release:
         description: Publish a release (tagged v<YYMMDD>-<unkernel commit>); unchecked builds the artifacts only
         type: boolean
         default: false
