@@ -119,9 +119,14 @@ jobs:
       # The executables download distro images from the release they belong to.
       release_url: https://github.com/${{ github.repository }}/releases/download/v${{ needs.source.outputs.version }}/
 
+  native-cli:
+    uses: ./.github/workflows/native-cli.yml
+    permissions:
+      contents: write
+
   release:
     name: Publish the release
-    needs: [source, build]
+    needs: [source, build, native-cli]
     if: needs.source.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -166,7 +171,7 @@ jobs:
           tag="v$VERSION"
           notes="$(printf '%s\n\n%s\n\n%s\n\n%s\n\n%s' \
             "Built from https://github.com/$UNKERNEL_REPO/commit/$SHA by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (this repository at $GITHUB_SHA)." \
-            "Install the CLI: \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | UNKERNEL_VERSION=v$VERSION sh\` (without UNKERNEL_VERSION: the latest release)." \
+            "Install both CLIs (unkernel and unkernel-native): \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | UNKERNEL_VERSION=v$VERSION sh\` (without UNKERNEL_VERSION: the latest release)." \
             "The CLI as one executable: unkernel-<os>-<arch>.tar.gz (darwin and linux, x86_64 and aarch64), with the Linux kernel unkernel.wasm (OpenZFS built in) embedded. \`unkernel\` boots Alpine (\`--distro debian\` Debian) from this release's images, \`unkernel --distro none\` the base shell, \`unkernel --os netbsd|freebsd|openbsd\` that system multi-user to a login (root, no password) from its kernel and disk image here, downloaded once into ~/.cache/unkernel." \
             "The kernels (<os>.wasm, <os>-mp.wasm for several CPUs), the BSDs' disk images (<os>.img.gz) and the distro images (<distro>.erofs, distros.json) are also here for other hosts: \`unkernel --kernel URL --initrd none --disk IMAGE --append ...\` as kernel/<os>.sh boot does." \
             "XNU: \`unkernel --os xnu --kernel kernel.wasm --disk root.img\` boots the wasm64 kernel kernel/xnu.sh builds on a Mac, with a root disk of that Mac's own macOS (kernel/xnu.sh image). Neither is published here.")"

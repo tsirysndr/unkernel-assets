@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+name: Native CLI
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release to receive the native CLI archives
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api repos/tsirysndr/unkernel/git/ref/heads/native/wasmtime-host --jq .object.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: source
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-x86_64, runner: macos-15-intel }
+          - { platform: darwin-aarch64, runner: macos-15 }
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tsirysndr/unkernel
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - name: Build Rust/Wasmtime CLI
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable build --release --locked -p unkernel --bin unkernel
+      - name: Verify the worker API and package the native executable
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          mkdir -p package archives
+          install -m755 target/release/unkernel package/unkernel-native
+          printf '%s\n' "$SOURCE_SHA" > package/SOURCE_COMMIT
+          export UNKERNEL_API_TOKEN=local-smoke-test
+          package/unkernel-native serve --listen 127.0.0.1:17781 --database "$RUNNER_TEMP/test.sqlite3" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused -H "Authorization: Bearer $UNKERNEL_API_TOKEN" \
+            http://127.0.0.1:17781/v1/ssh-node | python3 -c 'import json,sys; assert json.load(sys.stdin)["id"]'
+          archive="unkernel-native-$PLATFORM.tar.gz"
+          tar -C package -czf "archives/$archive" unkernel-native SOURCE_COMMIT
+          cd archives
+          shasum -a 256 "./$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-native-${{ matrix.platform }}
+          path: archives/*
+          if-no-files-found: error
+
+  publish:
+    if: github.workflow == 'Native CLI' && github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-native-*
+          path: archives
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" archives/* --repo "$GITHUB_REPOSITORY" --clobber
