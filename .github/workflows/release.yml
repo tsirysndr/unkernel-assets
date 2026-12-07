@@ -48,7 +48,13 @@ on:
       unkernel_ref:
         description: Ref of tsirysndr/unkernel to build (branch, tag or commit)
         default: main
-      release:
+      alpine-workers:
+    needs: [source, build]
+    uses: ./.github/workflows/alpine-worker.yml
+    with:
+      tag: v${{ needs.source.outputs.version }}
+
+  release:
         description: Publish a release (tagged v<YYMMDD>-<unkernel commit>); unchecked builds the artifacts only
         type: boolean
         default: false
@@ -124,9 +130,15 @@ jobs:
     permissions:
       contents: write
 
+  alpine-workers:
+    needs: [source, build]
+    uses: ./.github/workflows/alpine-worker.yml
+    with:
+      tag: v${{ needs.source.outputs.version }}
+
   release:
     name: Publish the release
-    needs: [source, build, native-cli]
+    needs: [source, build, native-cli, alpine-workers]
     if: needs.source.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+name: Alpine worker CLIs
+on:
+  workflow_call:
+    inputs:
+      tag: {required: true, type: string}
+  workflow_dispatch:
+    inputs:
+      tag: {description: Existing release to receive Alpine worker binaries, required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, arch: x86_64, bun_arch: x64}
+          - {runner: ubuntu-24.04-arm, arch: aarch64, bun_arch: arm64}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: assets, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: tsirysndr/unkernel, ref: native/wasmtime-host, path: src, persist-credentials: false}
+      - name: Build the worker with musl
+        working-directory: src
+        env: {ARCH: "${{ matrix.arch }}"}
+        run: |
+          target="$ARCH-unknown-linux-musl"
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools
+          rustup update stable --no-self-update
+          rustup target add --toolchain stable "$target"
+          export "CARGO_TARGET_${ARCH^^}_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc"
+          cargo +stable build --release --locked --target "$target" -p unkernel --bin unkernel
+          mkdir -p ../bin
+          cp "target/$target/release/unkernel" ../bin/unkernel-native
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: pnpm/action-setup@v4
+        with: {package_json_file: src/package.json}
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: 1.4.5}
+      - if: github.event_name != 'workflow_dispatch' || github.workflow != 'Alpine worker CLIs'
+        uses: actions/download-artifact@v4
+        with: {name: kernel-linux, path: src/vendor/build/bundle}
+      - name: Build and check the Alpine executables
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          BUN_ARCH: ${{ matrix.bun_arch }}
+        run: |
+          mkdir -p vendor/build/bundle gl-placeholder ../archives
+          if [ ! -f vendor/build/bundle/unkernel.wasm ]; then
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p unkernel.wasm -D vendor/build/bundle
+          fi
+          pnpm install --frozen-lockfile
+          printf 'void new URL("virgl.wasm",import.meta.url);\n' > gl-placeholder/virgl.mjs
+          touch gl-placeholder/virgl.wasm
+          UNKERNEL_GL=gl-placeholder pnpm build
+          cp ../assets/cli/entry.mjs dist/
+          (cd dist && bun build --compile --target="bun-linux-$BUN_ARCH-musl" entry.mjs --asset unkernel.wasm \
+            --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
+            --define "UNKERNEL_ASSETS_RELEASE_URL=\"https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/\"" \
+            --outfile ../../bin/unkernel)
+          docker run --rm -v "$PWD/../bin:/bincheck:ro" alpine:3.22 sh -ec '
+            apk add -q libstdc++
+            /bincheck/unkernel --help >/dev/null
+            export UNKERNEL_API_TOKEN=test
+            /bincheck/unkernel-native serve --listen 127.0.0.1:17781 --database /tmp/test.db &
+            for i in $(seq 1 20); do
+              if wget -qO- --header="Authorization: Bearer test" http://127.0.0.1:17781/v1/ssh-node | grep -q "\"id\""; then exit 0; fi
+              sleep 1
+            done
+            exit 1'
+          cd ../archives
+          for cli in unkernel unkernel-native; do
+            archive="$cli-linux-musl-$ARCH.tar.gz"
+            tar -C ../bin -czf "$archive" "$cli"
+            sha256sum "./$archive" > "$archive.sha256"
+          done
+      - uses: actions/upload-artifact@v4
+        with: {name: "cli-alpine-${{ matrix.arch }}", path: "archives/*"}
+  publish:
+    if: github.workflow == 'Alpine worker CLIs' && github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: "cli-alpine-*", path: archives, merge-multiple: true}
+      - env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}"}
+        run: gh release upload "$TAG" archives/* -R "$GITHUB_REPOSITORY" --clobber
