@@ -127,6 +127,8 @@ jobs:
   alpine-workers:
     needs: [source, build]
     uses: ./.github/workflows/alpine-worker.yml
+    permissions:
+      contents: write
     with:
       tag: v${{ needs.source.outputs.version }}
 

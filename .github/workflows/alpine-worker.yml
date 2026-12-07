@@ -19,9 +19,9 @@ jobs:
           - {runner: ubuntu-24.04, arch: x86_64, bun_arch: x64}
           - {runner: ubuntu-24.04-arm, arch: aarch64, bun_arch: arm64}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {path: assets, persist-credentials: false}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {repository: tsirysndr/unkernel, ref: native/wasmtime-host, path: src, persist-credentials: false}
       - name: Build the worker with musl
         working-directory: src
@@ -36,11 +36,11 @@ jobs:
           cargo +stable build --release --locked --target "$target" -p unkernel --bin unkernel
           mkdir -p ../bin
           cp "target/$target/release/unkernel" ../bin/unkernel-native
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: {node-version: 24}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with: {package_json_file: src/package.json}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with: {bun-version: 1.4.5}
       - if: github.event_name != 'workflow_dispatch' || github.workflow != 'Alpine worker CLIs'
         uses: actions/download-artifact@v4
