@@ -77,6 +77,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       release: ${{ steps.resolve.outputs.release }}
       has_xnu: ${{ steps.resolve.outputs.has_xnu }}
+      agent_sha: ${{ steps.resolve.outputs.agent_sha }}
     steps:
       - name: Resolve the ref, pick the version
         id: resolve
@@ -103,6 +104,7 @@ jobs:
           fi
           {
             echo "sha=$sha"
+            echo "agent_sha=$(gh api "repos/$UNKERNEL_REPO/git/ref/heads/native/wasmtime-host" --jq .object.sha)"
             echo "version=$version"
             echo "release=$release"
             echo "has_xnu=$has_xnu"
@@ -119,6 +121,12 @@ jobs:
       # The executables download distro images from the release they belong to.
       release_url: https://github.com/${{ github.repository }}/releases/download/v${{ needs.source.outputs.version }}/
 
+  worker-agent:
+    needs: source
+    uses: ./.github/workflows/worker-agent.yml
+    with:
+      sha: ${{ needs.source.outputs.agent_sha }}
+
   native-cli:
     uses: ./.github/workflows/native-cli.yml
     permissions:
@@ -134,7 +142,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [source, build, native-cli, alpine-workers]
+    needs: [source, build, native-cli, alpine-workers, worker-agent]
     if: needs.source.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

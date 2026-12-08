@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+name: Private worker agent
+on:
+  workflow_call:
+    inputs:
+      sha: {type: string, required: true}
+  workflow_dispatch:
+    inputs:
+      tag: {description: Existing release to receive the worker agent, required: true, type: string}
+      sha: {description: Unkernel source revision, required: true, type: string}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, platform: linux-x86_64, target: x86_64-unknown-linux-musl}
+          - {runner: ubuntu-24.04-arm, platform: linux-aarch64, target: aarch64-unknown-linux-musl}
+          - {runner: macos-15-intel, platform: darwin-x86_64, target: x86_64-apple-darwin}
+          - {runner: macos-15, platform: darwin-aarch64, target: aarch64-apple-darwin}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tsirysndr/unkernel
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: {bun-version: 1.4.5}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - env:
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          rustup update stable --no-self-update
+          rustup target add --toolchain stable "$TARGET"
+          cargo +stable build --locked --release -p unkernel-worker-agent --target "$TARGET"
+          binary="target/$TARGET/release/unkernel-worker-agent"
+          "$binary" --help
+          native/examples/private-worker/package-agent.sh "$binary" "$PLATFORM" archives
+      - uses: actions/upload-artifact@v4
+        with: {name: "cli-agent-${{ matrix.platform }}", path: "archives/*", if-no-files-found: error}
+  publish:
+    if: github.workflow == 'Private worker agent' && github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'cli-agent-*', path: archives, merge-multiple: true}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" archives/* -R "$GITHUB_REPOSITORY" --clobber
