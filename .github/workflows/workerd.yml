@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: tsirysndr/unkernel
-          ref: 2f70507c1b81490eb031e2b86f6f27ef1b8e8b38
+          ref: 6499ae0f69dfcf0a1c64eeab2c5962f9ca613d38
           path: unkernel
           persist-credentials: false
       - name: Check out the matching upstream workerd
@@ -74,7 +74,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: package/workerd
-          key: workerd-opt-stripped-v1-${{ matrix.runner }}-${{ matrix.platform }}-${{ steps.source.outputs.key }}
+          key: workerd-opt-stripped-v2-${{ matrix.runner }}-${{ matrix.platform }}-${{ steps.source.outputs.key }}
       - name: Install Bazelisk
         if: steps.runtime.outputs.cache-hit != 'true'
         env:
@@ -91,7 +91,12 @@ jobs:
           cd workerd
           # The Linux cleanup removes the SDK, but the runner still exports its path.
           unset ANDROID_HOME ANDROID_SDK_ROOT
-          "$RUNNER_TEMP/bazelisk" build -c opt --strip=always --jobs="$(getconf _NPROCESSORS_ONLN)" //src/workerd/server:workerd
+          flags=()
+          # ARM64 hosts include boards with a 39-bit userspace address space.
+          if [[ "${{ matrix.platform }}" == linux-aarch64 ]]; then
+            flags+=(--//src/workerd/server:use_tcmalloc=False)
+          fi
+          "$RUNNER_TEMP/bazelisk" build -c opt ${flags[@]+"${flags[@]}"} --strip=always --jobs="$(getconf _NPROCESSORS_ONLN)" //src/workerd/server:workerd
           mkdir -p ../package
           install -m 755 bazel-bin/src/workerd/server/workerd ../package/workerd
       - name: Verify the secondary CPU binding and package the runtime
