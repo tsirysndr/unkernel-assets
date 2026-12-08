@@ -69,6 +69,8 @@ jobs:
         run: |
           python3 unkernel/native/examples/workerd/runtime/prepare.py workerd
           cd workerd
+          # The Linux cleanup removes the SDK, but the runner still exports its path.
+          unset ANDROID_HOME ANDROID_SDK_ROOT
           "$RUNNER_TEMP/bazelisk" build -c opt --strip=always --jobs="$(getconf _NPROCESSORS_ONLN)" //src/workerd/server:workerd
       - name: Verify the secondary CPU binding and package the runtime
         env:
