@@ -30,10 +30,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, arch: x86_64}
-          - {runner: ubuntu-24.04-arm, arch: aarch64}
+          - {runner: ubuntu-24.04, platform: linux-x86_64}
+          - {runner: ubuntu-24.04-arm, platform: linux-aarch64}
+          - {runner: macos-15-intel, platform: darwin-x86_64}
+          - {runner: macos-15, platform: darwin-aarch64}
     steps:
       - name: Free runner disk space for V8
+        if: runner.os == 'Linux'
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           df -h .
@@ -58,10 +61,10 @@ jobs:
           go install github.com/bazelbuild/bazelisk@v1.31.0
           python3 unkernel/native/examples/workerd/runtime/prepare.py workerd
           cd workerd
-          "$(go env GOPATH)/bin/bazelisk" build -c opt --strip=always --jobs="$(nproc)" //src/workerd/server:workerd
+          "$(go env GOPATH)/bin/bazelisk" build -c opt --strip=always --jobs="$(getconf _NPROCESSORS_ONLN)" //src/workerd/server:workerd
       - name: Verify the secondary CPU binding and package the runtime
         env:
-          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
           mkdir package archives
           install -m 755 workerd/bazel-bin/src/workerd/server/workerd package/workerd
@@ -85,12 +88,12 @@ jobs:
           git -C workerd rev-parse HEAD > package/WORKERD_COMMIT
           git -C unkernel rev-parse HEAD > package/UNKERNEL_COMMIT
           cp workerd/LICENSE package/LICENSE-workerd
-          archive="workerd-unkernel-linux-$ARCH.tar.gz"
+          archive="workerd-unkernel-$PLATFORM.tar.gz"
           tar -C package -czf "archives/$archive" .
-          (cd archives && sha256sum "$archive" > "$archive.sha256")
+          (cd archives && shasum -a 256 "$archive" > "$archive.sha256")
       - uses: actions/upload-artifact@v4
         with:
-          name: workerd-linux-${{ matrix.arch }}
+          name: workerd-${{ matrix.platform }}
           path: archives/*
           if-no-files-found: error
           compression-level: 0
@@ -103,7 +106,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: workerd-linux-*
+          pattern: workerd-*
           path: archives
           merge-multiple: true
       - name: Verify checksums and attach to the release
@@ -113,4 +116,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check ./*.sha256
-          gh release upload "$TAG" workerd-unkernel-linux-* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" workerd-unkernel-* --repo "$GITHUB_REPOSITORY" --clobber
