@@ -124,6 +124,8 @@ jobs:
   worker-agent:
     needs: source
     uses: ./.github/workflows/worker-agent.yml
+    permissions:
+      contents: write
     with:
       sha: ${{ needs.source.outputs.agent_sha }}
 
