@@ -30,10 +30,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, platform: linux-x86_64}
-          - {runner: ubuntu-24.04-arm, platform: linux-aarch64}
-          - {runner: macos-15-intel, platform: darwin-x86_64}
-          - {runner: macos-15, platform: darwin-aarch64}
+          - {runner: ubuntu-24.04, platform: linux-x86_64, bazelisk: linux-amd64, sha256: 37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1}
+          - {runner: ubuntu-24.04-arm, platform: linux-aarch64, bazelisk: linux-arm64, sha256: 202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf}
+          - {runner: macos-15-intel, platform: darwin-x86_64, bazelisk: darwin-amd64, sha256: 27d346ae674aed387a9b6b8f3b6ebd2aca43af9cf0f751b9544def0c95aeda67}
+          - {runner: macos-15, platform: darwin-aarch64, bazelisk: darwin-arm64, sha256: c3e737c6728970d967a9b0a06d1314fe1b829224f13ffc2360b9b97dae8db0d8}
     steps:
       - name: Free runner disk space for V8
         if: runner.os == 'Linux'
@@ -56,12 +56,20 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with: {bun-version: 1.4.5}
+      - name: Install Bazelisk
+        env:
+          ASSET: ${{ matrix.bazelisk }}
+          SHA256: ${{ matrix.sha256 }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o bazelisk "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-$ASSET"
+          printf '%s  bazelisk\n' "$SHA256" | shasum -a 256 -c -
+          chmod +x bazelisk
       - name: Prepare and build the patched runtime
         run: |
-          go install github.com/bazelbuild/bazelisk@v1.31.0
           python3 unkernel/native/examples/workerd/runtime/prepare.py workerd
           cd workerd
-          "$(go env GOPATH)/bin/bazelisk" build -c opt --strip=always --jobs="$(getconf _NPROCESSORS_ONLN)" //src/workerd/server:workerd
+          "$RUNNER_TEMP/bazelisk" build -c opt --strip=always --jobs="$(getconf _NPROCESSORS_ONLN)" //src/workerd/server:workerd
       - name: Verify the secondary CPU binding and package the runtime
         env:
           PLATFORM: ${{ matrix.platform }}
