@@ -199,3 +199,11 @@ jobs:
           else
             gh release create "$tag" assets/* -R "$GITHUB_REPOSITORY" --title "$tag" --notes "$notes"
           fi
+
+  patched-workerd:
+    needs: [source, release]
+    uses: ./.github/workflows/workerd.yml
+    permissions:
+      contents: write
+    with:
+      tag: v${{ needs.source.outputs.version }}

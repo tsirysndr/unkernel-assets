@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+name: Patched workerd
+on:
+  workflow_call:
+    inputs:
+      tag: {required: true, type: string}
+  workflow_dispatch:
+    inputs:
+      tag: {description: Existing release to receive the patched workerd archives, required: true, type: string}
+
+permissions:
+  contents: read
+
+jobs:
+  check-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check that the destination release exists
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName
+
+  build:
+    needs: check-release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, arch: x86_64}
+          - {runner: ubuntu-24.04-arm, arch: aarch64}
+    steps:
+      - name: Free runner disk space for V8
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h .
+      - name: Check out the Unkernel patch and secondary CPU sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tsirysndr/unkernel
+          ref: f501a8da5d5f4704fe077b9b4caec4e170d244a7
+          path: unkernel
+          persist-credentials: false
+      - name: Check out the matching upstream workerd
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: cloudflare/workerd
+          ref: 39a8328857fc2ae9eee64e9f8301861d4098cab8
+          path: workerd
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: {bun-version: 1.4.5}
+      - name: Prepare and build the patched runtime
+        run: |
+          go install github.com/bazelbuild/bazelisk@v1.31.0
+          python3 unkernel/native/examples/workerd/runtime/prepare.py workerd
+          cd workerd
+          "$(go env GOPATH)/bin/bazelisk" build -c opt --strip=always --jobs="$(nproc)" //src/workerd/server:workerd
+      - name: Verify the secondary CPU binding and package the runtime
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir package archives
+          install -m 755 workerd/bazel-bin/src/workerd/server/workerd package/workerd
+          package/workerd --version
+          cat > smoke.capnp <<'CAPNP'
+          using Workerd = import "/workerd/workerd.capnp";
+          const config :Workerd.Config = (services = [(name = "cpu", worker = (
+            compatibilityDate = "2026-12-01",
+            modules = [(name = "main", esModule = embed "smoke.js")],
+            bindings = [(name = "CPU", unsafeEval = void)]
+          ))]);
+          CAPNP
+          cat > smoke.js <<'JS'
+          export const secondaryCpu = {
+            test(ctx, env) {
+              if (typeof env.CPU.startSandboxCpu !== "function") throw new Error("missing patched CPU binding");
+            }
+          };
+          JS
+          package/workerd test --experimental smoke.capnp
+          git -C workerd rev-parse HEAD > package/WORKERD_COMMIT
+          git -C unkernel rev-parse HEAD > package/UNKERNEL_COMMIT
+          cp workerd/LICENSE package/LICENSE-workerd
+          archive="workerd-unkernel-linux-$ARCH.tar.gz"
+          tar -C package -czf "archives/$archive" .
+          (cd archives && sha256sum "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workerd-linux-${{ matrix.arch }}
+          path: archives/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: workerd-linux-*
+          path: archives
+          merge-multiple: true
+      - name: Verify checksums and attach to the release
+        working-directory: archives
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check ./*.sha256
+          gh release upload "$TAG" workerd-unkernel-linux-* --repo "$GITHUB_REPOSITORY" --clobber

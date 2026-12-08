@@ -8,6 +8,7 @@ attached to this repository's releases by `.github/workflows/release.yml`:
 | --- | --- |
 | `unkernel-<os>-<arch>.tar.gz` | The `unkernel` CLI as one executable for `darwin`, `linux` and Alpine (`linux-musl`) on `x86_64` and `aarch64`: unkernel's `dist/cli.mjs` compiled by [Bun](https://bun.sh) with `unkernel.wasm` embedded, and this release as the place it downloads the other assets from |
 | `unkernel-native-<os>-<arch>.tar.gz` | Rust/Wasmtime CLI from `native/wasmtime-host`, including `unkernel-native serve` for private workers. Each archive has a SHA-256 sidecar. |
+| `workerd-unkernel-linux-<arch>.tar.gz` | Patched self-hosted workerd for Linux x86_64 and aarch64, with the Unkernel secondary CPU binding, source revisions and a SHA-256 sidecar. The **Patched workerd** workflow attaches these archives after release publication and can also be run manually against an existing release tag. |
 | `worker-linux.tar.gz` | Linux kernel bundle, SMP kernel, base initramfs and writable disk template for automatic private worker setup. |
 | `unkernel.wasm` | Linux with OpenZFS built in (`KW_ZFS=1`, unkernel's `.agents/kernel/zfs.md`): the base bundle, kernel and initramfs; the build fails if the kernel lacks `CONFIG_ZFS` |
 | `alpine.erofs`, `debian.erofs`, `distros.json` | The distro images Linux boots (`--distro alpine`, the default, or `debian`) and their index |
