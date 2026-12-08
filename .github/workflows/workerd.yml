@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: tsirysndr/unkernel
-          ref: f501a8da5d5f4704fe077b9b4caec4e170d244a7
+          ref: 5ddf9e1fa5fc86df8a02358841d13e727e1352aa
           path: unkernel
           persist-credentials: false
       - name: Check out the matching upstream workerd
