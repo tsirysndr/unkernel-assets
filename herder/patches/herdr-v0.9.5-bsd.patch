@@ -1,0 +1,111 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 9357a15..55e79e7 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -945,9 +945,9 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
+ 
+ [[package]]
+ name = "libc"
+-version = "0.2.190"
++version = "0.2.189"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
++checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+ 
+ [[package]]
+ name = "line-clipping"
+diff --git a/crates/ghostty-vt/build.rs b/crates/ghostty-vt/build.rs
+index af02e0a..9266c3f 100644
+--- a/crates/ghostty-vt/build.rs
++++ b/crates/ghostty-vt/build.rs
+@@ -5,6 +5,10 @@ use std::process::Command;
+ 
+ fn zig_target(target: &str) -> &str {
+     match target {
++        "aarch64-unknown-freebsd" => "aarch64-freebsd",
++        "aarch64-unknown-netbsd" => "aarch64-netbsd",
++        "x86_64-unknown-freebsd" => "x86_64-freebsd",
++        "x86_64-unknown-netbsd" => "x86_64-netbsd",
+         "x86_64-unknown-linux-gnu" => "x86_64-linux-gnu",
+         "aarch64-unknown-linux-gnu" => "aarch64-linux-gnu",
+         "x86_64-unknown-linux-musl" => "x86_64-linux-musl",
+diff --git a/src/platform/fallback.rs b/src/platform/fallback.rs
+index 2dc7772..984ecd5 100644
+--- a/src/platform/fallback.rs
++++ b/src/platform/fallback.rs
+@@ -277,3 +277,75 @@ pub fn read_clipboard_image() -> Option<ClipboardImage> {
+ pub fn show_desktop_notification(_title: &str, _body: Option<&str>) -> std::io::Result<bool> {
+     Ok(false)
+ }
++
++#[cfg(unix)]
++pub(crate) use super::unix_common::{
++    shutdown_client_stream, wait_client_stream_readable, write_client_stream, ClientStreamReader,
++};
++
++#[cfg(unix)]
++pub fn foreground_process_group_id_for_tty_fd(fd: std::os::fd::RawFd) -> Option<u32> {
++    let group = unsafe { libc::tcgetpgrp(fd) };
++    (group > 0).then_some(group as u32)
++}
++
++#[cfg(unix)]
++pub(crate) fn config_file_link_count(path: &std::path::Path) -> std::io::Result<u64> {
++    use std::os::unix::fs::MetadataExt;
++    Ok(std::fs::metadata(path)?.nlink())
++}
++
++#[cfg(unix)]
++pub(crate) fn check_config_write_target(_path: &std::path::Path) -> std::io::Result<()> {
++    Ok(())
++}
++
++#[cfg(unix)]
++pub(crate) fn write_existing_config(
++    _path: &std::path::Path,
++    _contents: &[u8],
++) -> std::io::Result<bool> {
++    Ok(false)
++}
++
++#[cfg(unix)]
++pub(crate) fn create_config_temporary(
++    path: &std::path::Path,
++    private: bool,
++) -> std::io::Result<std::fs::File> {
++    use std::os::unix::fs::OpenOptionsExt;
++    std::fs::OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .mode(if private { 0o600 } else { 0o666 })
++        .open(path)
++}
++
++#[cfg(unix)]
++pub(crate) fn write_config_temporary(
++    source: Option<&std::path::Path>,
++    temporary: &std::path::Path,
++    contents: &[u8],
++) -> std::io::Result<()> {
++    use std::io::Write;
++    if let Some(source) = source {
++        // Preserve the base system's file access controls before writing new data.
++        let status = Command::new("/bin/cp")
++            .arg("-p")
++            .arg("--")
++            .arg(source)
++            .arg(temporary)
++            .status()?;
++        if !status.success() {
++            return Err(std::io::Error::other(
++                "could not preserve config file permissions",
++            ));
++        }
++    }
++    let mut output = std::fs::OpenOptions::new()
++        .write(true)
++        .truncate(true)
++        .open(temporary)?;
++    output.write_all(contents)?;
++    output.sync_all()
++}

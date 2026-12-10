@@ -1,0 +1,291 @@
+diff --git a/crates/ghostty-vt/build.rs b/crates/ghostty-vt/build.rs
+index ab171ad..8ade16e 100644
+--- a/crates/ghostty-vt/build.rs
++++ b/crates/ghostty-vt/build.rs
+@@ -55,6 +55,9 @@ fn main() {
+     }
+     // Building for another target than this machine (the static musl Linux
+     // release), or for Windows (its libc must be named): Zig must build for it too.
++    if target.contains("netbsd") {
++        build.arg("-Dsimd=false");
++    }
+     if target != host || windows {
+         build.arg(format!("-Dtarget={}", zig_target(&target)));
+     }
+@@ -86,6 +89,10 @@ fn zig_target(triple: &str) -> String {
+         "macos"
+     } else if triple.contains("windows") {
+         "windows"
++    } else if triple.contains("freebsd") {
++        "freebsd"
++    } else if triple.contains("netbsd") {
++        "netbsd"
+     } else {
+         "linux"
+     };
+diff --git a/crates/herdr-core/src/foreground.rs b/crates/herdr-core/src/foreground.rs
+index 5747cf1..0aef667 100644
+--- a/crates/herdr-core/src/foreground.rs
++++ b/crates/herdr-core/src/foreground.rs
+@@ -231,3 +231,15 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++pub fn about(pid: i32) -> Option<Foreground> {
++    let (_, name) = crate::platform::bsd_process::process(pid)?;
++    let argv = crate::platform::bsd_process::argv(pid).unwrap_or_default();
++    Some(Foreground { pid, name, argv, cwd: process_cwd(pid)? })
++}
++
++#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++pub(crate) fn process_cwd(pid: i32) -> Option<String> {
++    crate::platform::bsd_process::cwd(pid)
++}
+diff --git a/crates/herdr-core/src/platform/bsd_process.rs b/crates/herdr-core/src/platform/bsd_process.rs
+new file mode 100644
+index 0000000..43fc40e
+--- /dev/null
++++ b/crates/herdr-core/src/platform/bsd_process.rs
+@@ -0,0 +1,100 @@
++use super::ResumeProcess;
++use crate::resume::Identity;
++use std::ffi::c_char;
++use std::mem::{MaybeUninit, size_of};
++
++fn start(sec: u64, micros: u64) -> u64 {
++    sec.saturating_mul(1_000_000).saturating_add(micros)
++}
++
++fn text(data: &[c_char]) -> String {
++    let bytes: Vec<u8> = data.iter().copied().map(|b| b as u8).take_while(|b| *b != 0).collect();
++    String::from_utf8_lossy(&bytes).into_owned()
++}
++
++fn info<T>(mut mib: Vec<i32>, min_size: usize) -> Option<T> {
++    let mut value = MaybeUninit::<T>::zeroed();
++    let mut len = size_of::<T>();
++    let rc = unsafe {
++        libc::sysctl(mib.as_mut_ptr(), mib.len() as _, value.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0)
++    };
++    (rc == 0 && len >= min_size).then(|| unsafe { value.assume_init() })
++}
++
++fn args(mut mib: [i32; 4]) -> Option<Vec<u8>> {
++    let mut len = 0;
++    let read = |buf, len: &mut usize, mib: &mut [i32; 4]| unsafe {
++        libc::sysctl(mib.as_mut_ptr(), 4, buf, len, std::ptr::null_mut(), 0)
++    };
++    if read(std::ptr::null_mut(), &mut len, &mut mib) != 0 || len == 0 || len > 1024 * 1024 {
++        return None;
++    }
++    let mut data = vec![0; len];
++    if read(data.as_mut_ptr().cast(), &mut len, &mut mib) != 0 {
++        return None;
++    }
++    data.truncate(len);
++    Some(data)
++}
++
++#[cfg(target_os = "freebsd")]
++pub(crate) fn process(pid: i32) -> Option<(ResumeProcess, String)> {
++    let mib = vec![libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
++    let p = info::<libc::kinfo_proc>(mib, size_of::<libc::kinfo_proc>())?;
++    if p.ki_pid != pid || p.ki_stat == 5 {
++        return None;
++    }
++    let start = start(p.ki_start.tv_sec.try_into().ok()?, p.ki_start.tv_usec.try_into().ok()?);
++    Some((
++        ResumeProcess {
++            identity: Identity { pid: pid as u32, start },
++            parent: p.ki_ppid as u32,
++            user: p.ki_uid.to_string(),
++        },
++        text(&p.ki_comm),
++    ))
++}
++
++#[cfg(target_os = "netbsd")]
++pub(crate) fn process(pid: i32) -> Option<(ResumeProcess, String)> {
++    let size = size_of::<libc::kinfo_proc2>();
++    let mib = vec![libc::CTL_KERN, libc::KERN_PROC2, libc::KERN_PROC_PID, pid, size as i32, 1];
++    let p = info::<libc::kinfo_proc2>(mib, size)?;
++    if p.p_pid != pid || p.p_stat == 5 {
++        return None;
++    }
++    let start = start(p.p_ustart_sec.into(), p.p_ustart_usec.into());
++    Some((
++        ResumeProcess {
++            identity: Identity { pid: pid as u32, start },
++            parent: p.p_ppid as u32,
++            user: p.p_uid.to_string(),
++        },
++        text(&p.p_comm),
++    ))
++}
++
++#[cfg(target_os = "freebsd")]
++pub(crate) fn cwd(pid: i32) -> Option<String> {
++    let mib = vec![libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_CWD, pid];
++    let min = std::mem::offset_of!(libc::kinfo_file, kf_path) + 1;
++    let path = text(&info::<libc::kinfo_file>(mib, min)?.kf_path);
++    (!path.is_empty()).then_some(path)
++}
++
++#[cfg(target_os = "netbsd")]
++pub(crate) fn cwd(pid: i32) -> Option<String> {
++    // <sys/sysctl.h>: KERN_PROC_CWD
++    let data = args([libc::CTL_KERN, libc::KERN_PROC_ARGS, pid, 6])?;
++    let path = String::from_utf8_lossy(data.split(|b| *b == 0).next()?).into_owned();
++    (!path.is_empty()).then_some(path)
++}
++
++pub(crate) fn argv(pid: i32) -> Option<Vec<String>> {
++    #[cfg(target_os = "freebsd")]
++    let mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ARGS, pid];
++    #[cfg(target_os = "netbsd")]
++    let mib = [libc::CTL_KERN, libc::KERN_PROC_ARGS, pid, libc::KERN_PROC_ARGV];
++    let data = args(mib)?;
++    Some(data.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
++}
+diff --git a/crates/herdr-core/src/platform/mod.rs b/crates/herdr-core/src/platform/mod.rs
+index ada81ac..3625709 100644
+--- a/crates/herdr-core/src/platform/mod.rs
++++ b/crates/herdr-core/src/platform/mod.rs
+@@ -528,3 +528,6 @@ pub mod signal {
+ #[cfg(test)]
+ #[path = "environment_tests.rs"]
+ mod environment_tests;
++
++#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++pub(crate) mod bsd_process;
+diff --git a/crates/herdr-core/src/platform/unix.rs b/crates/herdr-core/src/platform/unix.rs
+index a27ac76..4ef03a6 100644
+--- a/crates/herdr-core/src/platform/unix.rs
++++ b/crates/herdr-core/src/platform/unix.rs
+@@ -208,6 +208,7 @@ pub fn is_link(metadata: &std::fs::Metadata) -> bool {
+     metadata.file_type().is_symlink()
+ }
+ 
++#[cfg(any(target_os = "linux", target_os = "macos"))]
+ pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+     use std::ffi::CString;
+     use std::os::unix::ffi::OsStrExt;
+@@ -590,7 +591,7 @@ pub async fn exited(child: &mut tokio::process::Child) {
+     let _ = tokio::task::spawn_blocking(move || {
+         loop {
+             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+-            let done = unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) } == 0;
++            let done = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) } == 0;
+             if done || io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                 return;
+             }
+@@ -982,3 +983,10 @@ pub mod console {
+         (n > 0).then(|| buf[..n as usize].to_vec())
+     }
+ }
++
++// Both callers publish regular files on the same filesystem.
++#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
++    std::fs::hard_link(from, to)?;
++    std::fs::remove_file(from)
++}
+diff --git a/crates/herdr-core/src/platform/unix_resume.rs b/crates/herdr-core/src/platform/unix_resume.rs
+index a72071c..e2a2366 100644
+--- a/crates/herdr-core/src/platform/unix_resume.rs
++++ b/crates/herdr-core/src/platform/unix_resume.rs
+@@ -170,3 +170,20 @@ pub(crate) fn resume_fallback(shell: &[String]) -> i32 {
+     }
+     1
+ }
++
++#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++pub(crate) fn resume_process(pid: u32) -> ProcessState {
++    let Ok(pid) = i32::try_from(pid) else { return ProcessState::Unknown };
++    if pid <= 0 {
++        return ProcessState::Unknown;
++    }
++    if let Some((info, _)) = super::bsd_process::process(pid) {
++        return ProcessState::Alive(info);
++    }
++    let rc = unsafe { libc::kill(pid, 0) };
++    if rc != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
++        ProcessState::Gone
++    } else {
++        ProcessState::Unknown
++    }
++}
+diff --git a/crates/herdr-core/src/sweep.rs b/crates/herdr-core/src/sweep.rs
+index a2a7832..2f49ce6 100644
+--- a/crates/herdr-core/src/sweep.rs
++++ b/crates/herdr-core/src/sweep.rs
+@@ -2,7 +2,7 @@
+ //! normal terminal ends. Inherited tokens find even detached descendants.
+ //! A process that leaves the session and drops its environment escapes.
+ 
+-#[cfg(unix)]
++#[cfg(any(target_os = "linux", target_os = "macos"))]
+ use std::time::{Duration, Instant};
+ 
+ pub const VAR: &str = "HC_SCOPE";
+@@ -18,7 +18,7 @@ pub fn token() -> String {
+ 
+ /// The oldest a process carrying one of `tokens` can be (`now()`'s clock); 0
+ /// when one has no stamp (made by an older hc).
+-#[cfg(unix)]
++#[cfg(any(target_os = "linux", target_os = "macos"))]
+ fn oldest(tokens: &[String]) -> u64 {
+     let stamp = |t: &String| t.split_once('-').and_then(|(s, _)| s.parse::<u64>().ok());
+     tokens.iter().map(stamp).min().flatten().unwrap_or(0)
+@@ -52,17 +52,19 @@ fn now() -> u64 {
+     (ns(libc::CLOCK_MONOTONIC).min(ns(libc::CLOCK_BOOTTIME)) * ticks / 1_000_000_000) as u64
+ }
+ 
+-#[cfg(windows)]
++#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd"))]
+ fn now() -> u64 {
+     0
+ }
+ 
+ /// On Windows each terminal's job object ends everything it started when the
+ /// job closes (its program ended, or the holder died): nothing to hunt.
+-#[cfg(windows)]
++/// BSD deliberately skips token-based descendant sweeps until it can verify
++/// the environment and identity of every candidate before sending signals.
++#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd"))]
+ pub fn sweep(_: &[String]) {}
+ 
+-#[cfg(windows)]
++#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd"))]
+ pub fn members(_: &[String]) -> Vec<i32> {
+     Vec::new()
+ }
+@@ -70,7 +72,7 @@ pub fn members(_: &[String]) -> Vec<i32> {
+ /// Hang up, then terminate, then kill every process carrying one of
+ /// `tokens`, looking again before each step (they may fork). Returns once none
+ /// remain or KILL had its time.
+-#[cfg(unix)]
++#[cfg(any(target_os = "linux", target_os = "macos"))]
+ pub fn sweep(tokens: &[String]) {
+     if tokens.is_empty() {
+         return;
+@@ -102,7 +104,7 @@ pub fn sweep(tokens: &[String]) {
+ /// environment holds `HC_SCOPE=<one of tokens>`, plus their descendants:
+ /// macOS hides the environment of its own binaries (an agent's `/bin/bash`
+ /// tool shell), but not their parents.
+-#[cfg(unix)]
++#[cfg(any(target_os = "linux", target_os = "macos"))]
+ pub fn members(tokens: &[String]) -> Vec<i32> {
+     if tokens.is_empty() {
+         return Vec::new();
+@@ -186,7 +188,7 @@ fn environ(pid: i32) -> Option<Vec<u8>> {
+     crate::foreground::procargs(pid).map(|(_, env)| env)
+ }
+ 
+-#[cfg(all(test, unix))]
++#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+ mod tests {
+     use super::*;
+ 

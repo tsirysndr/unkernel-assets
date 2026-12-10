@@ -217,3 +217,11 @@ jobs:
       contents: write
     with:
       tag: v${{ needs.source.outputs.version }}
+
+  herder-bsd:
+    needs: [source, release]
+    uses: ./.github/workflows/herder-bsd.yml
+    permissions:
+      contents: write
+    with:
+      tag: v${{ needs.source.outputs.version }}

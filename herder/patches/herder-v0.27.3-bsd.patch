@@ -1,0 +1,33 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 54f94da..559a0f0 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -594,8 +594,6 @@ dependencies = [
+ [[package]]
+ name = "boringtun"
+ version = "0.7.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "15dd6a8a89cbe8997f37ca0cf035e6ea4d64cd2ecea4aed83ffb9f99f7126939"
+ dependencies = [
+  "aead",
+  "base64 0.22.1",
+@@ -6187,7 +6185,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+ dependencies = [
+  "fastrand",
+- "getrandom 0.4.3",
++ "getrandom 0.3.4",
+  "once_cell",
+  "rustix",
+  "windows-sys 0.61.2",
+diff --git a/Cargo.toml b/Cargo.toml
+index 3b5739a..afa4e5f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -121,3 +121,6 @@ opt-level = 3
+ 
+ [profile.dev.package.blake2]
+ opt-level = 3
++
++[patch.crates-io]
++boringtun = { path = "vendor/boringtun" }
