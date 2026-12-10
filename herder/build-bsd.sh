@@ -94,7 +94,7 @@ build() {
             mkdir -p vendor/boringtun
             tar -xzf boringtun.crate -C vendor/boringtun --strip-components=1
             (cd vendor/boringtun && patch -p1 < "$root/patches/boringtun-0.7.1-netbsd.patch")
-            cp vendor/boringtun/LICENSE "$work/bundle/licenses/boringtun-LICENSE"
+            cp "$root/licenses/boringtun-0.7.1-LICENSE" "$work/bundle/licenses/boringtun-LICENSE"
             if [[ $os == netbsd ]]; then
                 flags+=(--config profile.release.package.herder-daemon.opt-level=1 --config profile.release.package.herder-tui.opt-level=1)
             fi
