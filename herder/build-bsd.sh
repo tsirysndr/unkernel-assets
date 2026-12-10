@@ -16,8 +16,8 @@ fetch() { curl -fLsS --retry 4 "$1" -o "$2"; }
 case "$target" in
     x86_64-unknown-freebsd) platform=amd64/amd64 ;;
     aarch64-unknown-freebsd) platform=arm64/aarch64 ;;
-    x86_64-unknown-netbsd) platform=amd64 ;;
-    aarch64-unknown-netbsd) platform=evbarm-aarch64 ;;
+    x86_64-unknown-netbsd) platform=amd64; machine_headers=amd64 ;;
+    aarch64-unknown-netbsd) platform=evbarm-aarch64; machine_headers=aarch64 ;;
     *) exit 2 ;;
 esac
 if [[ $os == freebsd ]]; then
@@ -39,6 +39,11 @@ else
         tar -xJf "$archive" -C sysroot "${paths[@]}"
         rm "$archive"
     done
+    # The comp set installs CPU headers in a named directory. Native C code
+    # includes them through the installed system's machine alias.
+    ln -s "$machine_headers" sysroot/usr/include/machine
+    printf '#include <sys/types.h>\n#include <string.h>\n' |
+        clang --target="$target" --sysroot="$work/sysroot" -x c -fsyntax-only -
 fi
 # Absolute library links in release sets refer to the guest root.
 while IFS= read -r -d '' link; do
