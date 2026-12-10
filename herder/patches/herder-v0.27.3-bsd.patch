@@ -31,3 +31,35 @@ index 3b5739a..afa4e5f 100644
 +
 +[patch.crates-io]
 +boringtun = { path = "vendor/boringtun" }
+diff --git a/crates/herder-daemon/src/ws/conn.rs b/crates/herder-daemon/src/ws/conn.rs
+index cced4fc..2b8a02a 100644
+--- a/crates/herder-daemon/src/ws/conn.rs
++++ b/crates/herder-daemon/src/ws/conn.rs
+@@ -45,8 +45,11 @@ const WAITING: usize = 16;
+ 
+ /// How long a client's socket may be idle before the kernel asks the peer whether it is
+ /// still there, and how often it asks again; [`KEEPALIVE_PROBES`] unanswered close it.
++#[cfg(not(target_os = "openbsd"))]
+ const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
++#[cfg(not(target_os = "openbsd"))]
+ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
++#[cfg(not(target_os = "openbsd"))]
+ const KEEPALIVE_PROBES: u32 = 3;
+ 
+ /// How long what the daemon sent may stay unacknowledged before the kernel closes the socket.
+@@ -174,10 +177,15 @@ async fn open(
+ /// connection's reader or writer, and with it what the daemon holds and sends for the client.
+ pub(crate) fn notice_a_gone_peer(stream: &TcpStream) -> std::io::Result<()> {
+     let socket = socket2::SockRef::from(stream);
++    // OpenBSD controls probe timing system-wide and exposes SO_KEEPALIVE per socket.
++    #[cfg(target_os = "openbsd")]
++    socket.set_keepalive(true)?;
++    #[cfg(not(target_os = "openbsd"))]
+     let keepalive = socket2::TcpKeepalive::new()
+         .with_time(KEEPALIVE_IDLE)
+         .with_interval(KEEPALIVE_INTERVAL)
+         .with_retries(KEEPALIVE_PROBES);
++    #[cfg(not(target_os = "openbsd"))]
+     socket.set_tcp_keepalive(&keepalive)?;
+     // Where the kernel has no such limit, keepalive still finds the peer of an idle socket.
+     #[cfg(target_os = "linux")]
