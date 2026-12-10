@@ -97,12 +97,12 @@ Running the kernels from an unkernel checkout: `node js/cli.ts --kernel
 <file>`, with the disk images `kernel/<os>.sh image` builds (see unkernel's
 `.agents/netbsd.md`, `freebsd.md`, `openbsd.md` and `xnu.md`).
 
-### Herder on FreeBSD and NetBSD
+### Herder on FreeBSD, NetBSD, and OpenBSD
 
 Release assets named `herder-<os>-<arch>.tar.gz` contain `herder`, `herdr`,
 and `hc` (a link to `herdr-core`). Choose `freebsd` or `netbsd` and
-`x86_64` or `aarch64` (ARM64). Each archive has a matching `.sha256` file.
+`x86_64` or `aarch64` (ARM64), or use `openbsd` with `aarch64` for OpenBSD 8.0. Each archive has a matching `.sha256` file.
 Extract it and add its `bin` directory to your PATH.
 
-The release workflow builds all four bundles. To rebuild them for an existing
+The release workflow builds all five bundles. To rebuild them for an existing
 release, run **Herder for BSD** in Actions and enter the release tag.

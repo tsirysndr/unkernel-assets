@@ -18,6 +18,7 @@ case "$target" in
     aarch64-unknown-freebsd) platform=arm64/aarch64 ;;
     x86_64-unknown-netbsd) platform=amd64; machine_headers=amd64 ;;
     aarch64-unknown-netbsd) platform=evbarm-aarch64; machine_headers=aarch64 ;;
+    aarch64-unknown-openbsd) platform=arm64 ;;
     *) exit 2 ;;
 esac
 if [[ $os == freebsd ]]; then
@@ -27,6 +28,23 @@ if [[ $os == freebsd ]]; then
     awk '$1=="base.txz" {print $2," base.txz"}' MANIFEST | sha256sum -c -
     tar -xJf base.txz -C sysroot ./lib ./usr/lib ./usr/include
     rm base.txz
+elif [[ $os == openbsd ]]; then
+    url=https://cdn.openbsd.org/pub/OpenBSD/8.0/$platform
+    fetch "$url/SHA256" SHA256
+    for set in base comp; do
+        archive=${set}80.tgz
+        fetch "$url/$archive" "$archive"
+        awk -v a="$archive" '$2=="("a")" {print $4," "a}' SHA256 | sha256sum -c -
+        paths=(./usr/lib)
+        if [[ $set == comp ]]; then paths+=(./usr/include); fi
+        tar -xzf "$archive" -C sysroot "${paths[@]}"
+        rm "$archive"
+    done
+    mkdir -p sysroot/lib
+    # OpenBSD ships versioned DSOs. Give cross-LLD the linker names.
+    for lib in sysroot/usr/lib/lib*.so.*; do
+        ln -sf "$(basename "$lib")" "${lib%%.so.*}.so"
+    done
 else
     url=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-10.1/$platform/binary/sets
     fetch "$url/SHA512" SHA512
@@ -74,7 +92,7 @@ export "CC_$key=$work/cc" "CXX_$key=$work/c++" "AR_$key=llvm-ar"
 export "BINDGEN_EXTRA_CLANG_ARGS_$key=--target=$target --sysroot=$work/sysroot"
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_STRIP=debuginfo
 flags=()
-if [[ $target == aarch64-unknown-netbsd ]]; then
+if [[ $target == aarch64-unknown-netbsd || $os == openbsd ]]; then
     # Tier 3 target. Rustup distributes the source but no prebuilt standard library.
     rustup toolchain install nightly-2026-11-10 --profile minimal --component rust-src
     export RUSTUP_TOOLCHAIN=nightly-2026-11-10
@@ -83,7 +101,7 @@ else
     rustup toolchain install 1.100.0 --profile minimal --target "$target"
     export RUSTUP_TOOLCHAIN=1.100.0
 fi
-if [[ $os == netbsd ]]; then export LIBGHOSTTY_VT_SIMD=false; fi
+if [[ $os != freebsd ]]; then export LIBGHOSTTY_VT_SIMD=false; fi
 
 build() {
     local app=$1 repo=$2 sha=$3 patch=$4
@@ -125,6 +143,7 @@ for exe in bundle/bin/*; do
     readelf -h "$exe" | grep -F "Machine:" | grep -F "$machine"
     case "$os" in
         freebsd) readelf -lW "$exe" | grep -F /libexec/ld-elf.so.1 ;;
+        openbsd) readelf -lW "$exe" | grep -F /usr/libexec/ld.so ;;
         netbsd) readelf -lW "$exe" | grep -F /libexec/ld.elf_so ;;
     esac
 done

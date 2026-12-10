@@ -18,11 +18,12 @@ diff --git a/crates/ghostty-vt/build.rs b/crates/ghostty-vt/build.rs
 index af02e0a..9266c3f 100644
 --- a/crates/ghostty-vt/build.rs
 +++ b/crates/ghostty-vt/build.rs
-@@ -5,6 +5,10 @@ use std::process::Command;
+@@ -5,6 +5,11 @@ use std::process::Command;
  
  fn zig_target(target: &str) -> &str {
      match target {
 +        "aarch64-unknown-freebsd" => "aarch64-freebsd",
++        "aarch64-unknown-openbsd" => "aarch64-openbsd",
 +        "aarch64-unknown-netbsd" => "aarch64-netbsd",
 +        "x86_64-unknown-freebsd" => "x86_64-freebsd",
 +        "x86_64-unknown-netbsd" => "x86_64-netbsd",

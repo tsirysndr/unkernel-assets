@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to receive the four BSD bundles
+        description: Existing release tag to receive the BSD bundles
         type: string
         required: true
 
@@ -28,6 +28,9 @@ jobs:
       matrix:
         os: [freebsd, netbsd]
         arch: [x86_64, aarch64]
+        include:
+          - os: openbsd
+            arch: aarch64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,4 +72,5 @@ jobs:
               sha256sum --check "herder-$os-$arch.tar.gz.sha256"
             done
           done
+          sha256sum --check herder-openbsd-aarch64.tar.gz.sha256
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.tar.gz ./*.sha256

@@ -1,30 +1,32 @@
 diff --git a/crates/ghostty-vt/build.rs b/crates/ghostty-vt/build.rs
-index ab171ad..8ade16e 100644
+index ab171ad..12091e9 100644
 --- a/crates/ghostty-vt/build.rs
 +++ b/crates/ghostty-vt/build.rs
 @@ -55,6 +55,9 @@ fn main() {
      }
      // Building for another target than this machine (the static musl Linux
      // release), or for Windows (its libc must be named): Zig must build for it too.
-+    if target.contains("netbsd") {
++    if target.contains("netbsd") || target.contains("openbsd") {
 +        build.arg("-Dsimd=false");
 +    }
      if target != host || windows {
          build.arg(format!("-Dtarget={}", zig_target(&target)));
      }
-@@ -86,6 +89,10 @@ fn zig_target(triple: &str) -> String {
+@@ -86,6 +89,12 @@ fn zig_target(triple: &str) -> String {
          "macos"
      } else if triple.contains("windows") {
          "windows"
 +    } else if triple.contains("freebsd") {
 +        "freebsd"
++    } else if triple.contains("openbsd") {
++        "openbsd"
 +    } else if triple.contains("netbsd") {
 +        "netbsd"
      } else {
          "linux"
      };
 diff --git a/crates/herdr-core/src/foreground.rs b/crates/herdr-core/src/foreground.rs
-index 5747cf1..0aef667 100644
+index 5747cf1..7de3570 100644
 --- a/crates/herdr-core/src/foreground.rs
 +++ b/crates/herdr-core/src/foreground.rs
 @@ -231,3 +231,15 @@ mod tests {
@@ -32,23 +34,23 @@ index 5747cf1..0aef667 100644
      }
  }
 +
-+#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 +pub fn about(pid: i32) -> Option<Foreground> {
 +    let (_, name) = crate::platform::bsd_process::process(pid)?;
 +    let argv = crate::platform::bsd_process::argv(pid).unwrap_or_default();
 +    Some(Foreground { pid, name, argv, cwd: process_cwd(pid)? })
 +}
 +
-+#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 +pub(crate) fn process_cwd(pid: i32) -> Option<String> {
 +    crate::platform::bsd_process::cwd(pid)
 +}
 diff --git a/crates/herdr-core/src/platform/bsd_process.rs b/crates/herdr-core/src/platform/bsd_process.rs
 new file mode 100644
-index 0000000..43fc40e
+index 0000000..6bfd63e
 --- /dev/null
 +++ b/crates/herdr-core/src/platform/bsd_process.rs
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,128 @@
 +use super::ResumeProcess;
 +use crate::resume::Identity;
 +use std::ffi::c_char;
@@ -72,10 +74,10 @@ index 0000000..43fc40e
 +    (rc == 0 && len >= min_size).then(|| unsafe { value.assume_init() })
 +}
 +
-+fn args(mut mib: [i32; 4]) -> Option<Vec<u8>> {
++fn args<const N: usize>(mut mib: [i32; N]) -> Option<Vec<u8>> {
 +    let mut len = 0;
-+    let read = |buf, len: &mut usize, mib: &mut [i32; 4]| unsafe {
-+        libc::sysctl(mib.as_mut_ptr(), 4, buf, len, std::ptr::null_mut(), 0)
++    let read = |buf, len: &mut usize, mib: &mut [i32; N]| unsafe {
++        libc::sysctl(mib.as_mut_ptr(), N as _, buf, len, std::ptr::null_mut(), 0)
 +    };
 +    if read(std::ptr::null_mut(), &mut len, &mut mib) != 0 || len == 0 || len > 1024 * 1024 {
 +        return None;
@@ -106,11 +108,15 @@ index 0000000..43fc40e
 +    ))
 +}
 +
-+#[cfg(target_os = "netbsd")]
++#[cfg(any(target_os = "netbsd", target_os = "openbsd"))]
 +pub(crate) fn process(pid: i32) -> Option<(ResumeProcess, String)> {
-+    let size = size_of::<libc::kinfo_proc2>();
-+    let mib = vec![libc::CTL_KERN, libc::KERN_PROC2, libc::KERN_PROC_PID, pid, size as i32, 1];
-+    let p = info::<libc::kinfo_proc2>(mib, size)?;
++    #[cfg(target_os = "netbsd")]
++    use libc::{kinfo_proc2 as Proc, KERN_PROC2 as QUERY};
++    #[cfg(target_os = "openbsd")]
++    use libc::{kinfo_proc as Proc, KERN_PROC as QUERY};
++    let size = size_of::<Proc>();
++    let mib = vec![libc::CTL_KERN, QUERY, libc::KERN_PROC_PID, pid, size as i32, 1];
++    let p = info::<Proc>(mib, size)?;
 +    if p.p_pid != pid || p.p_stat == 5 {
 +        return None;
 +    }
@@ -141,6 +147,30 @@ index 0000000..43fc40e
 +    (!path.is_empty()).then_some(path)
 +}
 +
++#[cfg(target_os = "openbsd")]
++pub(crate) fn cwd(pid: i32) -> Option<String> {
++    let data = args([libc::CTL_KERN, libc::KERN_PROC_CWD, pid])?;
++    let path = data.split(|b| *b == 0).next()?;
++    (!path.is_empty()).then(|| String::from_utf8_lossy(path).into_owned())
++}
++
++#[cfg(target_os = "openbsd")]
++pub(crate) fn argv(pid: i32) -> Option<Vec<String>> {
++    let data = args([libc::CTL_KERN, libc::KERN_PROC_ARGS, pid, libc::KERN_PROC_ARGV])?;
++    // OpenBSD returns a NULL-terminated pointer array followed by argument strings.
++    let mut result = Vec::new();
++    for entry in data.chunks_exact(size_of::<usize>()) {
++        let ptr = usize::from_ne_bytes(entry.try_into().ok()?);
++        if ptr == 0 { return Some(result); }
++        let offset = ptr.checked_sub(data.as_ptr() as usize)?;
++        let tail = data.get(offset..)?;
++        let end = tail.iter().position(|b| *b == 0)?;
++        result.push(String::from_utf8_lossy(&tail[..end]).into_owned());
++    }
++    None
++}
++
++#[cfg(not(target_os = "openbsd"))]
 +pub(crate) fn argv(pid: i32) -> Option<Vec<String>> {
 +    #[cfg(target_os = "freebsd")]
 +    let mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ARGS, pid];
@@ -150,7 +180,7 @@ index 0000000..43fc40e
 +    Some(data.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
 +}
 diff --git a/crates/herdr-core/src/platform/mod.rs b/crates/herdr-core/src/platform/mod.rs
-index ada81ac..3625709 100644
+index ada81ac..8df1189 100644
 --- a/crates/herdr-core/src/platform/mod.rs
 +++ b/crates/herdr-core/src/platform/mod.rs
 @@ -528,3 +528,6 @@ pub mod signal {
@@ -158,10 +188,10 @@ index ada81ac..3625709 100644
  #[path = "environment_tests.rs"]
  mod environment_tests;
 +
-+#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 +pub(crate) mod bsd_process;
 diff --git a/crates/herdr-core/src/platform/unix.rs b/crates/herdr-core/src/platform/unix.rs
-index a27ac76..4ef03a6 100644
+index a27ac76..f1c6a8f 100644
 --- a/crates/herdr-core/src/platform/unix.rs
 +++ b/crates/herdr-core/src/platform/unix.rs
 @@ -208,6 +208,7 @@ pub fn is_link(metadata: &std::fs::Metadata) -> bool {
@@ -187,13 +217,13 @@ index a27ac76..4ef03a6 100644
  }
 +
 +// Both callers publish regular files on the same filesystem.
-+#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 +pub fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
 +    std::fs::hard_link(from, to)?;
 +    std::fs::remove_file(from)
 +}
 diff --git a/crates/herdr-core/src/platform/unix_resume.rs b/crates/herdr-core/src/platform/unix_resume.rs
-index a72071c..e2a2366 100644
+index a72071c..00ef74c 100644
 --- a/crates/herdr-core/src/platform/unix_resume.rs
 +++ b/crates/herdr-core/src/platform/unix_resume.rs
 @@ -170,3 +170,20 @@ pub(crate) fn resume_fallback(shell: &[String]) -> i32 {
@@ -201,7 +231,7 @@ index a72071c..e2a2366 100644
      1
  }
 +
-+#[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 +pub(crate) fn resume_process(pid: u32) -> ProcessState {
 +    let Ok(pid) = i32::try_from(pid) else { return ProcessState::Unknown };
 +    if pid <= 0 {
@@ -218,7 +248,7 @@ index a72071c..e2a2366 100644
 +    }
 +}
 diff --git a/crates/herdr-core/src/sweep.rs b/crates/herdr-core/src/sweep.rs
-index a2a7832..2f49ce6 100644
+index a2a7832..da9959b 100644
 --- a/crates/herdr-core/src/sweep.rs
 +++ b/crates/herdr-core/src/sweep.rs
 @@ -2,7 +2,7 @@
@@ -244,7 +274,7 @@ index a2a7832..2f49ce6 100644
  }
  
 -#[cfg(windows)]
-+#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
  fn now() -> u64 {
      0
  }
@@ -254,11 +284,11 @@ index a2a7832..2f49ce6 100644
 -#[cfg(windows)]
 +/// BSD deliberately skips token-based descendant sweeps until it can verify
 +/// the environment and identity of every candidate before sending signals.
-+#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
  pub fn sweep(_: &[String]) {}
  
 -#[cfg(windows)]
-+#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd"))]
++#[cfg(any(windows, target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
  pub fn members(_: &[String]) -> Vec<i32> {
      Vec::new()
  }
