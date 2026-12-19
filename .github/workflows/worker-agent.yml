@@ -38,6 +38,10 @@ jobs:
           rustup update stable --no-self-update
           rustup target add --toolchain stable "$TARGET"
           cargo +stable build --locked --release -p unkernel-worker-agent --target "$TARGET"
+          if [ -f native/examples/private-worker/storage.js ]; then
+            cargo +stable build --locked --release -p unkernel-remote-disk --bin unkernel-remote-disk --target "$TARGET"
+            "target/$TARGET/release/unkernel-remote-disk" --help
+          fi
           binary="target/$TARGET/release/unkernel-worker-agent"
           "$binary" --help
           native/examples/private-worker/package-agent.sh "$binary" "$PLATFORM" archives
