@@ -16,7 +16,7 @@
 #
 # A boot passes when the CLI exits 0 (power off; 1 = halt or boot failure,
 # 124 = --timeout, 253 = panic, 254 = wasm trap) and the log has the system's
-# name. The node process runs the kernels with the JIT, as users do.
+# name. FreeBSD boots with --no-jit to avoid timeouts.
 
 name: CI
 
