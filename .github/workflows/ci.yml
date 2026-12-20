@@ -25,6 +25,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      target:
+        description: Assets to build
+        type: choice
+        default: all
+        options:
+          - all
+          - freebsd
+          - freebsd-kernel
       unkernel_ref:
         description: Ref of tsirysndr/unkernel to build and boot
         default: main
@@ -33,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.target || 'all' }}
   cancel-in-progress: true
 
 defaults:
@@ -76,8 +84,10 @@ jobs:
     with:
       sha: ${{ needs.source.outputs.sha }}
       has_xnu: ${{ needs.source.outputs.has_xnu }}
+      target: ${{ inputs.target || 'all' }}
 
   boot:
+    if: (inputs.target || 'all') == 'all'
     name: boot ${{ matrix.os }}
     needs: [source, build]
     runs-on: ubuntu-24.04

@@ -38,6 +38,10 @@ on:
         description: The tsirysndr/unkernel commit to build
         required: true
         type: string
+      target:
+        description: all, freebsd, or freebsd-kernel
+        type: string
+        default: all
       has_xnu:
         description: Whether that commit has kernel/xnu.sh ("true" or "false")
         required: true
@@ -69,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [netbsd, freebsd, openbsd]
+        os: ${{ fromJSON(inputs.target == 'all' && '["netbsd","freebsd","openbsd"]' || '["freebsd"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,9 +170,16 @@ jobs:
           cp "vendor/build/${{ matrix.os }}/root.fs" rootfs/root.fs
           ls -l out rootfs
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ matrix.os }}
+          path: out/*.wasm
+          if-no-files-found: error
+
       # The multi-user disk image (the base sets, configured for this machine:
       # kernel/<os>.sh image), gzipped: mostly free space (0.5 to 2 GiB).
       - name: Identify package repository contents
+        if: inputs.target != 'freebsd-kernel'
         id: packages
         shell: bash
         run: |
@@ -182,6 +193,7 @@ jobs:
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
 
       - name: Restore the configured BSD disk
+        if: inputs.target != 'freebsd-kernel'
         id: disk
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -189,7 +201,7 @@ jobs:
           key: ${{ matrix.os }}-disk-v2-${{ steps.packages.outputs.digest }}-${{ hashFiles(format('kernel/{0}.sh', matrix.os), format('kernel/tools/{0}*', matrix.os), format('kernel/patches/{0}/**', matrix.os), format('guest/{0}/**', matrix.os), 'guest/tools/install-rex.sh', 'guest/tools/rex-freebsd.sh', 'kernel/netbsd.sh', 'guest/bsd/**', 'guest/src/kwforward.c', 'guest/lib/console-neofetch.sh', 'guest/tools/install-console-tools.sh', 'kernel/tools/env.sh') }}
 
       - name: Build the disk image
-        if: steps.disk.outputs.cache-hit != 'true'
+        if: inputs.target != 'freebsd-kernel' && steps.disk.outputs.cache-hit != 'true'
         run: |
           node --version
           log=vendor/build/${{ matrix.os }}/pkgs.log
@@ -206,7 +218,7 @@ jobs:
           ls -l image
 
       - name: Save the configured BSD disk
-        if: steps.disk.outputs.cache-hit != 'true'
+        if: inputs.target != 'freebsd-kernel' && steps.disk.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: image/${{ matrix.os }}.img.gz
@@ -231,21 +243,18 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kernel-${{ matrix.os }}
-          path: out/*.wasm
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
           name: rootfs-${{ matrix.os }}
           path: rootfs/root.fs
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: inputs.target != 'freebsd-kernel'
         with:
           name: image-${{ matrix.os }}
           path: image/*.img.gz
           if-no-files-found: error
 
   linux:
+    if: inputs.target == 'all'
     name: linux (unkernel.wasm, ZFS)
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 300
@@ -403,6 +412,7 @@ jobs:
           if-no-files-found: error
 
   distro-tools:
+    if: inputs.target == 'all'
     name: Prepare Linux distro builds
     runs-on: ubuntu-24.04
     outputs:
@@ -559,6 +569,7 @@ jobs:
           if-no-files-found: error
 
   zircon:
+    if: inputs.target == 'all'
     uses: ./.github/workflows/zircon.yml
     with:
       sha: ${{ inputs.sha }}
@@ -572,7 +583,7 @@ jobs:
   # release then has no xnu.wasm and says so.
   xnu:
     name: xnu
-    if: inputs.has_xnu == 'true'
+    if: inputs.target == 'all' && inputs.has_xnu == 'true'
     runs-on: macos-15
     timeout-minutes: 240
     continue-on-error: true
