@@ -170,6 +170,7 @@ jobs:
           # run KERNEL MEM INPUT APPEND [CLI options...]: exit 0 and the expected line, or fail
           run() {
             local kernel="$1" mem="$2" input="$3" append="$4"; shift 4
+            if [[ $OS == freebsd ]]; then set -- --no-jit "$@"; fi
             echo "::group::$kernel $*"
             set +e
             node js/cli.ts --kernel "assets/$kernel" --mem "$mem" --timeout 900 --input "$input" \
