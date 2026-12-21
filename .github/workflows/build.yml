@@ -539,8 +539,9 @@ jobs:
           mkdir -p distro
           cat vendor/build/distro/distros.json
           # shellcheck disable=SC2016 # JavaScript, not shell
-          node -e '
-            const fs = require("node:fs"), crypto = require("node:crypto");
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { createHash } from "node:crypto";
             const j = JSON.parse(fs.readFileSync("vendor/build/distro/distros.json", "utf8"));
             const want = Number(/^#define KW_ABI_VERSION (\d+)$/m.exec(fs.readFileSync("include/kw_emu.h", "utf8"))[1]);
             const fail = (m) => { console.log(`::error::distros.json: ${m}`); process.exit(1); };
@@ -551,10 +552,16 @@ jobs:
             if (names !== expected) fail(`distros ${names}, expected ${expected}`);
             for (const d of j.distros) {
               if (!/^[a-z0-9]+\.erofs$/.test(d.file)) fail(`${d.name}: ${d.file} is not an erofs image`);
-              const b = fs.readFileSync(`vendor/build/distro/${d.file}`);
-              const sum = crypto.createHash("sha256").update(b).digest("hex");
-              if (b.length !== d.size || sum !== d.sha256) fail(`${d.file}: ${b.length} bytes, ${sum}`);
-              fs.linkSync(`vendor/build/distro/${d.file}`, `distro/${d.file}`);
+              const source = `vendor/build/distro/${d.file}`;
+              const hash = createHash("sha256");
+              let size = 0;
+              for await (const chunk of fs.createReadStream(source)) {
+                hash.update(chunk);
+                size += chunk.length;
+              }
+              const sum = hash.digest("hex");
+              if (size !== d.size || sum !== d.sha256) fail(`${d.file}: ${size} bytes, ${sum}`);
+              fs.linkSync(source, `distro/${d.file}`);
             }
             console.log(`ok: abi ${j.abi}, ${j.base}, ${j.distros.map((d) => d.file).join(", ")}`);
           '
