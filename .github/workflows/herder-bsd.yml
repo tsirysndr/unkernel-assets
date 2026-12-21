@@ -26,11 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [freebsd, netbsd]
+        os: [freebsd, netbsd, openbsd]
         arch: [x86_64, aarch64]
-        include:
-          - os: openbsd
-            arch: aarch64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,10 +74,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          for os in freebsd netbsd; do
+          for os in freebsd netbsd openbsd; do
             for arch in x86_64 aarch64; do
               sha256sum --check "herder-$os-$arch.tar.gz.sha256"
             done
           done
-          sha256sum --check herder-openbsd-aarch64.tar.gz.sha256
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.tar.gz ./*.sha256

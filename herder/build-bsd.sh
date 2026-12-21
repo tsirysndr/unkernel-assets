@@ -18,6 +18,7 @@ case "$target" in
     aarch64-unknown-freebsd) platform=arm64/aarch64 ;;
     x86_64-unknown-netbsd) platform=amd64; machine_headers=amd64 ;;
     aarch64-unknown-netbsd) platform=evbarm-aarch64; machine_headers=aarch64 ;;
+    x86_64-unknown-openbsd) platform=amd64 ;;
     aarch64-unknown-openbsd) platform=arm64 ;;
     *) exit 2 ;;
 esac
